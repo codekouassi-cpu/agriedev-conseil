@@ -1,0 +1,2699 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgriEdev_Conseil v5 — Suivi Spatial du Conseil Agricole &amp; Réseaux de Champs Écoles</title>
+  <link rel="stylesheet" href="assets/fonts/inter.css" />
+  <link rel="stylesheet" href="assets/app.css" />
+  <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css" />
+  <script src="assets/vendor/leaflet/leaflet.js"></script>
+  <meta name="description" content="Suivi spatial du conseil agricole : champs écoles, parcelles de démonstration, diagnostic, coupons et analyse NDVI." />
+  <meta name="theme-color" content="#1B4D3E" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="AgriConseil" />
+
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #F3F6F4; color: #1F2937; }
+    #conseilMap, #networksDedicatedMap { height: 470px; width: 100%; border-radius: 0.75rem; z-index: 1; }
+    .nav-tab.active {
+      background-color: #1B4D3E;
+      color: #FFFFFF;
+      border-bottom: 3px solid #D97706;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      #printCardArea {
+        position: fixed; inset: 0; background: #fff; z-index: 9999;
+        display: flex; align-items: center; justify-content: center;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- PWA : bandeau démonstration, réinitialisation et service worker -->
+  <div id="pwaDemoBar" class="no-print" style="background:#FEF3C7;color:#78350F;font:600 12px/1.4 Inter,system-ui,sans-serif;padding:6px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;border-top:1px solid #FCD34D">
+    <span>Données de démonstration — séminaire de formation. Les saisies restent sur cet appareil.</span>
+    <button type="button" id="pwaResetBtn" style="background:#fff;border:1px solid #D97706;color:#92400E;border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer">Réinitialiser les données de démonstration</button>
+  </div>
+  <div id="pwaUpdateBar" class="no-print" style="display:none;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:10000;background:#1B4D3E;color:#fff;font:600 14px Inter,system-ui,sans-serif;padding:10px 14px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.25);gap:10px;align-items:center">
+    <span>Nouvelle version disponible</span>
+    <button type="button" id="pwaReloadBtn" style="background:#D97706;color:#fff;border:0;border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer">Recharger</button>
+  </div>
+  <script>
+  (function () {
+    var KEY = "agriedev_conseil_v5_benin100";
+    document.getElementById('pwaResetBtn').addEventListener('click', function () {
+      if (confirm('Effacer toutes les saisies faites sur cet appareil et revenir aux données de démonstration ?')) {
+        try { localStorage.removeItem(KEY); } catch (e) {}
+        location.reload();
+      }
+    });
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').then(function (reg) {
+          function ask(w) {
+            var bar = document.getElementById('pwaUpdateBar');
+            bar.style.display = 'flex';
+            document.getElementById('pwaReloadBtn').onclick = function () { w.postMessage('skipWaiting'); };
+          }
+          if (reg.waiting && navigator.serviceWorker.controller) ask(reg.waiting);
+          reg.addEventListener('updatefound', function () {
+            var w = reg.installing;
+            w.addEventListener('statechange', function () {
+              if (w.state === 'installed' && navigator.serviceWorker.controller) ask(w);
+            });
+          });
+        }).catch(function () {});
+        var reloaded = false, hadController = !!navigator.serviceWorker.controller;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (reloaded || !hadController) return; reloaded = true; location.reload();
+        });
+      });
+    }
+  })();
+  </script>
+
+
+  <!-- EN-TÊTE INSTITUTIONNEL E-DEVELOPMENT S.A.S. -->
+  <header class="bg-edevForest text-white shadow-lg sticky top-0 z-50 border-b-4 border-edevAmber no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-edevEmerald to-emerald-500 flex items-center justify-center shadow border border-white/25 shrink-0">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-xl font-extrabold tracking-tight">AgriEdev_Conseil <span class="text-amber-400">v5 (SIS-Conseil)</span></h1>
+            <span class="text-[10px] sm:text-xs font-bold uppercase tracking-wider bg-edevEmerald px-2.5 py-0.5 rounded-full border border-emerald-300/30">
+              E-DEVELOPMENT S.A.S.
+            </span>
+          </div>
+          <p class="text-xs text-emerald-100/90">5 Réseaux &amp; 105 Champs Écoles (Bénin) • Triple Accès &amp; Validation Supérieur • Cartes QR • Audio 7 Langues &amp; NDVI</p>
+        </div>
+      </div>
+
+      <!-- Barre Réseau, Synchronisation & Feature Flags -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" onclick="toggleModulesPanel()" class="px-3 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 flex items-center gap-1.5 transition cursor-pointer">
+          <span>⚙️</span> Modules
+        </button>
+
+        <button type="button" id="btnNetMode" onclick="toggleOnlineStatus()" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition shadow-sm bg-emerald-100 text-emerald-950 hover:bg-emerald-200 cursor-pointer">
+          <span id="netDot" class="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse"></span>
+          <span id="netText">Mode En Ligne</span>
+        </button>
+
+        <button type="button" onclick="syncCentralBase()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-edevAmber hover:bg-amber-600 text-white flex items-center gap-2 shadow-md transition active:scale-95 cursor-pointer">
+          <span>🔄 Synchroniser Base</span>
+          <span id="pendingSyncBadge" class="bg-white text-edevForest font-extrabold px-2 py-0.5 rounded-full text-xs">0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- PANNEAU MODULARITÉ (FEATURE FLAGS) -->
+    <div id="modulesConfigDrawer" class="hidden bg-emerald-950/95 border-t border-emerald-700 px-4 py-3 text-xs">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span class="font-extrabold text-amber-400 uppercase">Architecture Modulaire :</span>
+          <span class="text-emerald-200 ml-1">Activez les interfaces selon les besoins du projet ou bailleur.</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-4">
+          <label class="flex items-center gap-1.5 cursor-pointer font-semibold">
+            <input type="checkbox" id="mod_networks" checked onchange="applyModuleFlags()" class="rounded text-edevAmber w-4 h-4" />
+            <span>Réseaux Parcelles Démo &amp; Champs Écoles</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer font-semibold">
+            <input type="checkbox" id="mod_cards" checked onchange="applyModuleFlags()" class="rounded text-edevAmber w-4 h-4" />
+            <span>Cartes Bénéficiaires QR</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer font-semibold">
+            <input type="checkbox" id="mod_ext" checked onchange="applyModuleFlags()" class="rounded text-edevAmber w-4 h-4" />
+            <span>Audio Langues Locales &amp; NDVI</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- NAVIGATION PRINCIPALE (8 ONGLETS MODULAIRES) -->
+    <nav class="bg-white text-slate-700 border-t border-slate-200 overflow-x-auto">
+      <div class="max-w-7xl mx-auto px-2 flex whitespace-nowrap">
+        <button type="button" id="nav-t1" onclick="openSection('t1', this)" class="nav-tab active px-3.5 py-3 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer">
+          <span>🗺️</span> 1. Portail Public &amp; Réseaux (105 CE)
+        </button>
+        <button type="button" id="nav-t2" onclick="openSection('t2', this)" class="nav-tab px-3.5 py-3 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition hover:bg-slate-100 cursor-pointer">
+          <span>📊</span> 2. Tableau de Bord Décisionnel
+        </button>
+        <button type="button" id="nav-t3" onclick="openSection('t3', this)" class="nav-tab px-3.5 py-3 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition hover:bg-slate-100 cursor-pointer">
+          <span>🩺</span> 3. Diagnostic Multi-Lignes
+        </button>
+        <button type="button" id="nav-t4" onclick="openSection('t4', this)" class="nav-tab px-3.5 py-3 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition hover:bg-slate-100 cursor-pointer">
+          <span>🎓</span> 4. Formations &amp; Ciblage Exclusif
+        </button>
+        <button type="button" id="nav-t5" onclick="openSection('t5', this)" class="nav-tab px-3.5 py-3 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition hover:bg-slate-100 cursor-pointer">
+          <span>🎟️</span> 5. Suivi Post-Formation « Go to »
+        </button>
+        <button type="button" id="nav-t6" onclick="openSection('t6', this)" class="nav-tab px-3.5 py-3 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition hover:bg-slate-100 cursor-pointer">
+          <span>👨‍🌾</span> 6. Recensement &amp; Cartes QR
+        </button>
+        <button type="button" id="nav-t7" onclick="openSection('t7', this)" class="nav-tab px-3.5 py-3 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition hover:bg-slate-100 cursor-pointer">
+          <span>🌐</span> 7. Gestion Réseaux &amp; Parcelles Démo
+        </button>
+        <button type="button" id="nav-t8" onclick="openSection('t8', this)" class="nav-tab px-3.5 py-3 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition hover:bg-slate-100 cursor-pointer">
+          <span>🔊</span> 8. Audio Local, NDVI &amp; Stats Agricoles
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- CONTENU PRINCIPAL -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+
+    <!-- ===================================================================== -->
+    <!-- ONGLET 1 : PORTAIL PUBLIC MAPPING (PIQUET DRAPEAU 🚩, AUCUN & PHOTOS)  -->
+    <!-- ===================================================================== -->
+    <section id="t1" class="sec-panel space-y-5">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-edevEmerald bg-edevMint px-2.5 py-0.5 rounded-full">Cartographie Nationale Bénin • Réseaux &amp; Voies d'Accès</span>
+            <h2 class="text-base sm:text-lg font-extrabold text-edevForest mt-1">Portail Public : 5 Parcelles de Démonstration (🚩), 105 Champs Écoles &amp; Guidage « Go to »</h2>
+          </div>
+          <!-- 4 Listes Déroulantes incluant toutes l'option "Aucun" -->
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="mapNetworkFilter" onchange="onNetworkFilterChange()" class="p-2 rounded-xl border border-emerald-300 text-xs font-bold bg-emerald-50 text-edevForest">
+              <option value="ALL">🌐 Tous les Réseaux (5)</option>
+              <option value="NONE">🚫 Aucun réseau</option>
+            </select>
+            <select id="mapDemoFilter" onchange="onDemoFilterChange()" class="p-2 rounded-xl border border-amber-300 text-xs font-bold bg-amber-50 text-amber-900">
+              <option value="ALL">🚩 Toutes les Parcelles Démo</option>
+              <option value="NONE">🚫 Aucune parcelle démo</option>
+            </select>
+            <select id="mapFieldFilter" onchange="onFieldFilterChange()" class="p-2 rounded-xl border border-slate-300 text-xs font-bold bg-white text-slate-800 max-w-[215px]">
+              <option value="ALL">🌱 Tous les Champs Écoles (105)</option>
+              <option value="NONE">🚫 Aucun champ école</option>
+            </select>
+            <select id="mapFormationFilter" onchange="renderMapPoints()" class="p-2 rounded-xl border border-emerald-300 text-xs font-bold bg-emerald-50 text-edevForest max-w-[215px]">
+              <option value="ALL">🎓 Toutes les formations</option>
+              <option value="NONE">🚫 Aucune formation</option>
+            </select>
+            <label class="flex items-center gap-1.5 bg-slate-100 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer">
+              <input type="checkbox" id="chkShowNetworks" checked onchange="renderMapPoints()" class="rounded text-edevForest w-4 h-4" />
+              <span>Réseaux &amp; Voies d'accès</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Légende complète : Piquet de drapeau 🚩 + Coupons (Vert, Jaune, Rouge, Gris) + Voies d'accès -->
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200 mb-4 text-xs">
+          <div class="flex flex-wrap items-center gap-3 font-bold">
+            <span class="flex items-center gap-1 text-emerald-800"><span class="w-3.5 h-3.5 rounded-full bg-emerald-600 border-2 border-white shadow inline-block"></span> Bon (Vert)</span>
+            <span class="flex items-center gap-1 text-yellow-700"><span class="w-3.5 h-3.5 rounded-full bg-yellow-400 border-2 border-white shadow inline-block"></span> Moyen (Jaune)</span>
+            <span class="flex items-center gap-1 text-red-700"><span class="w-3.5 h-3.5 rounded-full bg-red-600 border-2 border-white shadow inline-block"></span> Mauvais (Rouge)</span>
+            <span class="flex items-center gap-1 text-slate-600"><span class="w-3.5 h-3.5 rounded-full bg-gray-500 border-2 border-white shadow inline-block"></span> Non suivi (Gris)</span>
+            <span class="flex items-center gap-1 text-edevForest bg-white px-2 py-0.5 rounded border border-slate-300">🚩 Parcelle de Démonstration</span>
+            <span class="flex items-center gap-1 text-slate-600"><span class="w-4 h-1 bg-emerald-600 inline-block"></span> Bitume</span>
+            <span class="flex items-center gap-1 text-slate-600"><span class="w-4 h-1 bg-yellow-500 inline-block"></span> Latérite</span>
+            <span class="flex items-center gap-1 text-slate-600"><span class="w-4 h-1 bg-red-600 inline-block"></span> Piste dégradée</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-bm="gmaps_road" onclick="switchBaseLayer('gmaps_road')" class="bm-btn px-2 py-1 rounded bg-edevForest text-white font-bold text-[11px] cursor-pointer">Google Plan</button>
+            <button type="button" data-bm="gmaps_hybrid" onclick="switchBaseLayer('gmaps_hybrid')" class="bm-btn px-2 py-1 rounded bg-white border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer">Hybride</button>
+            <button type="button" data-bm="esri_sat" onclick="switchBaseLayer('esri_sat')" class="bm-btn px-2 py-1 rounded bg-white border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer">Satellite</button>
+            <button type="button" data-bm="offline_canvas" onclick="switchBaseLayer('offline_canvas')" class="bm-btn px-2 py-1 rounded bg-amber-100 border border-amber-300 text-amber-900 font-bold text-[11px] cursor-pointer">📴 Hors Ligne</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <!-- Carte Interactive (7 colonnes) -->
+          <div class="lg:col-span-7 space-y-2">
+            <div class="relative rounded-xl border-2 border-slate-200 overflow-hidden shadow-inner">
+              <div id="conseilMap"></div>
+              <div id="offlineMapBanner" class="hidden absolute top-3 left-14 right-4 z-[400] bg-amber-950/90 text-white text-xs px-3 py-2 rounded-lg shadow">
+                📴 <strong>Moteur Canvas Hors Ligne Actif :</strong> Parcelles, piquets de drapeau 🚩, réseaux, voies d'accès et guidage GPS <em>« Go to »</em> opérationnels sans réseau.
+              </div>
+            </div>
+          </div>
+
+          <!-- Panneau d'Inspection : Statistiques Coupons + Photo + Liens + Go to (5 colonnes) -->
+          <div class="lg:col-span-5 bg-slate-50 rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3" id="farmDetailInspector"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- ONGLET 2 : TABLEAU DE BORD DÉCISIONNEL & FORMATIONS POST-FORMATION    -->
+    <!-- ===================================================================== -->
+    <section id="t2" class="sec-panel hidden space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl p-4 border-l-4 border-edevForest shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-500">Besoins en Formation Identifiés</div>
+          <div id="kpiTotalNeeds" class="text-2xl font-extrabold text-edevForest mt-1">0</div>
+          <div class="text-xs text-slate-500 mt-1">Issus des diagnostics d'exploitation</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border-l-4 border-edevEmerald shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-500">Besoins Couverts (Formés/Inscrits)</div>
+          <div id="kpiCoveredNeeds" class="text-2xl font-extrabold text-edevEmerald mt-1">0 (0 %)</div>
+          <div id="kpiAvailableSeats" class="text-xs font-semibold text-edevForest mt-1">Places disponibles : 0</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border-l-4 border-edevAmber shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-500">Besoins Non Couverts (À Planifier)</div>
+          <div id="kpiUncoveredNeeds" class="text-2xl font-extrabold text-edevAmber mt-1">0</div>
+          <div class="text-xs text-slate-500 mt-1">Champs écoles &amp; parcelles démo en attente</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border-l-4 border-emerald-600 shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-500">Coupons Post-Formation (Bénin)</div>
+          <div id="kpiGoodCoupons" class="text-2xl font-extrabold text-emerald-700 mt-1">0 % Vert</div>
+          <div id="kpiCouponsSplit" class="text-xs text-slate-600 mt-1">Vert: 0 | Jaune: 0 | Rouge: 0 | Gris: 0</div>
+        </div>
+      </div>
+
+      <!-- Graphiques : Formations proposées lors du suivi post-formation & Coupons -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <h3 class="text-sm sm:text-base font-extrabold text-edevForest mb-1">📈 Formations Ciblées Proposées lors du Suivi Post-Formation</h3>
+          <p class="text-xs text-slate-500 mb-4">Volume de prescriptions générées suite aux évaluations Jaune (Moyen) et Rouge (Mauvais).</p>
+          <div id="chartPostProposedFormations" class="space-y-3.5"></div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <h3 class="text-sm sm:text-base font-extrabold text-edevForest mb-1">🎟️ Répartition des Coupons Post-Formation (Vert, Jaune, Rouge &amp; Gris)</h3>
+          <p class="text-xs text-slate-500 mb-4">Performance globale des champs écoles et des parcelles de démonstration.</p>
+          <div id="chartCouponsDistribution" class="space-y-3.5"></div>
+        </div>
+      </div>
+
+      <!-- Synthèse de couverture par thématique -->
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 class="text-base font-extrabold text-edevForest">📋 Disponibilités des Formations, Besoins Couverts &amp; Non Couverts</h3>
+          <button type="button" onclick="downloadCSV('formations_couverture')" class="px-3.5 py-2 rounded-xl bg-edevForest hover:bg-edevEmerald text-white text-xs font-bold cursor-pointer">
+            📥 Télécharger Tableau (CSV)
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="bg-edevForest text-white">
+                <th class="p-3 rounded-tl-lg">Thématique de Formation</th>
+                <th class="p-3">Formateur &amp; Financement</th>
+                <th class="p-3">Capacité / Dispo.</th>
+                <th class="p-3">Besoins Identifiés</th>
+                <th class="p-3">Besoins Couverts</th>
+                <th class="p-3 rounded-tr-lg">Besoins Non Couverts</th>
+              </tr>
+            </thead>
+            <tbody id="tblDashTrainings" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- ONGLET 3 : DIAGNOSTIC (TRIPLE ACCÈS + VALIDATION SUPÉRIEUR + STATS)   -->
+    <!-- ===================================================================== -->
+    <section id="t3" class="sec-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-5">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-edevEmerald bg-edevMint px-2.5 py-0.5 rounded-full">Triple Accès &amp; Validation Hiérarchique</span>
+          <h2 class="text-base sm:text-lg font-extrabold text-edevForest mt-1">🩺 Diagnostic d'Exploitation (Champs Écoles &amp; Parcelles de Démonstration)</h2>
+          <p class="text-xs text-slate-500">Accédez à la fiche par <strong>Scan QR Code</strong>, par <strong>Contact téléphonique</strong> ou par <strong>Nouvelle inscription</strong> (<em>Parcelle de Démonstration</em> ou <em>Champ École</em>) avec <strong>validation préalable du supérieur</strong>.</p>
+        </div>
+
+        <!-- Sélecteur des 3 modes d'accès -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <button type="button" id="diagBtnModeQR" onclick="setAccessMode('diag', 'qr')" class="p-3 rounded-xl border-2 border-edevForest bg-edevForest text-white text-left transition cursor-pointer">
+            <div class="text-[11px] font-bold uppercase text-amber-300">Accès 1 • Carte Agricole</div>
+            <div class="text-xs sm:text-sm font-extrabold">📷 Scannage du QR Code</div>
+          </button>
+          <button type="button" id="diagBtnModePhone" onclick="setAccessMode('diag', 'phone')" class="p-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-800 text-left transition cursor-pointer">
+            <div class="text-[11px] font-bold uppercase text-edevEmerald">Accès 2 • Sans Carte</div>
+            <div class="text-xs sm:text-sm font-extrabold">📞 Contact Téléphonique</div>
+          </button>
+          <button type="button" id="diagBtnModeNew" onclick="setAccessMode('diag', 'new')" class="p-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-800 text-left transition cursor-pointer">
+            <div class="text-[11px] font-bold uppercase text-edevAmber">Accès 3 • Nouvelle Inscription</div>
+            <div class="text-xs sm:text-sm font-extrabold">🛡️ Parcelle Démo / Champ École (+ Validation Chef)</div>
+          </button>
+        </div>
+
+        <!-- Panneau Accès 1 : Scan QR Code -->
+        <div id="diagPanelQR" class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center gap-3">
+          <div class="flex-1 min-w-[220px]">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Scanner le QR Code (Champ École ou Parcelle de Démonstration) :</label>
+            <select id="diagUnitSelect" class="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"></select>
+          </div>
+          <button type="button" onclick="triggerDiagQrScan()" class="px-4 py-2.5 rounded-xl bg-edevEmerald hover:bg-edevForest text-white text-xs font-bold shadow mt-4 cursor-pointer">
+            📷 Charger par QR Code
+          </button>
+        </div>
+
+        <!-- Panneau Accès 2 : Contact Téléphonique -->
+        <div id="diagPanelPhone" class="hidden bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center gap-3">
+          <div class="flex-1 min-w-[220px]">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Saisir le numéro de téléphone (ex. 97110001 ou 96445503) :</label>
+            <input type="tel" id="diagPhoneInput" placeholder="Ex : 97110001" class="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white" />
+          </div>
+          <button type="button" onclick="triggerDiagPhoneSearch()" class="px-4 py-2.5 rounded-xl bg-edevForest hover:bg-edevEmerald text-white text-xs font-bold shadow mt-4 cursor-pointer">
+            🔍 Rechercher par Téléphone
+          </button>
+        </div>
+
+        <!-- Panneau Accès 3 : Nouvelle Inscription (2 Choix + Validation Supérieur) -->
+        <div id="diagPanelNew" class="hidden bg-amber-50/70 p-4 rounded-xl border border-amber-300 space-y-4">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <form onsubmit="submitPendingUnit(event, 'diag')" class="lg:col-span-7 bg-white p-3.5 rounded-xl border border-amber-200 space-y-2.5 text-xs">
+              <div class="font-extrabold uppercase text-amber-900">Étape 1 : Choisir le type d'inscription &amp; saisir les données</div>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex items-center gap-1.5 p-2 rounded-lg border border-emerald-300 bg-emerald-50 font-bold cursor-pointer">
+                  <input type="radio" name="diagNewType" value="CHAMP_ECOLE" checked onchange="togglePendingTypeFields('diag')" />
+                  <span>🌱 Inscription Champ École</span>
+                </label>
+                <label class="flex items-center gap-1.5 p-2 rounded-lg border border-amber-300 bg-amber-50 font-bold cursor-pointer">
+                  <input type="radio" name="diagNewType" value="PARCELLE_DEMO" onchange="togglePendingTypeFields('diag')" />
+                  <span>🚩 Inscription Parcelle Démo</span>
+                </label>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input type="text" id="diagNewNom" required placeholder="Nom & Prénom(s)" class="p-2 rounded-lg border border-slate-300" />
+                <input type="text" id="diagNewVillage" required placeholder="Village / Commune" class="p-2 rounded-lg border border-slate-300" />
+                <input type="tel" id="diagNewTel" required placeholder="Téléphone (ex. 97665544)" class="p-2 rounded-lg border border-slate-300" />
+                <input type="number" id="diagNewSurf" min="0.25" max="20" step="0.25" value="1.50" required placeholder="Superficie GPS (ha)" class="p-2 rounded-lg border border-slate-300" />
+                <select id="diagNewFiliere" class="p-2 rounded-lg border border-slate-300 bg-white">
+                  <option value="Maïs">🌽 Maïs</option>
+                  <option value="Riz">🍚 Riz</option>
+                  <option value="Soja">🫘 Soja</option>
+                </select>
+                <select id="diagNewParentDemo" class="p-2 rounded-lg border border-emerald-300 bg-white"></select>
+                <input type="text" id="diagNewGroupName" placeholder="Nom du groupe de producteurs" class="hidden sm:col-span-2 p-2 rounded-lg border border-amber-300 bg-white" />
+              </div>
+              <button type="submit" class="w-full py-2.5 rounded-lg bg-edevAmber hover:bg-amber-600 text-white font-bold cursor-pointer">
+                📤 Soumettre à la Validation Préalable du Supérieur
+              </button>
+            </form>
+
+            <div class="lg:col-span-5 bg-white p-3.5 rounded-xl border-2 border-edevForest space-y-2 text-xs">
+              <div class="font-extrabold uppercase text-edevForest flex justify-between items-center">
+                <span>Étape 2 : Validation Supérieur</span>
+                <span class="pending-sup-badge bg-red-100 text-red-800 px-2 py-0.5 rounded-full text-[11px]">0</span>
+              </div>
+              <p class="text-[11px] text-slate-500">Validation préalable obligatoire avant prise en compte dans le système :</p>
+              <div class="pending-sup-list space-y-2 max-h-40 overflow-y-auto"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Fiche Diagnostic active -->
+        <div id="diagnosticSheetBox" class="border-2 border-edevForest rounded-2xl p-4 bg-emerald-50/30 space-y-4"></div>
+
+        <!-- Tableau de gestion des résultats du diagnostic avec statistiques Difficultés & Besoins -->
+        <div class="pt-4 border-t border-slate-200 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-base font-extrabold text-edevForest">📊 Statistiques &amp; Tableau de Gestion des Résultats du Diagnostic (Difficultés &amp; Besoins)</h3>
+            <button type="button" onclick="downloadCSV('diagnostic_resultats')" class="px-3.5 py-2 rounded-xl bg-edevForest text-white text-xs font-bold cursor-pointer">
+              📥 Télécharger Résultats Diagnostic (CSV)
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div>
+              <h4 class="text-xs font-extrabold uppercase text-amber-800 mb-2">⚠️ Statistiques des Difficultés Identifiées</h4>
+              <div id="statsDifficultiesList" class="space-y-1.5 text-xs"></div>
+            </div>
+            <div>
+              <h4 class="text-xs font-extrabold uppercase text-edevForest mb-2">🎓 Statistiques des Besoins en Formation</h4>
+              <div id="statsNeedsList" class="space-y-1.5 text-xs"></div>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto max-h-96">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-edevForest text-white sticky top-0">
+                  <th class="p-2.5">Code &amp; Type</th>
+                  <th class="p-2.5">Producteur / Groupement</th>
+                  <th class="p-2.5">Difficultés (Multi-lignes)</th>
+                  <th class="p-2.5">Besoins en Formation</th>
+                  <th class="p-2.5">Formations Reçues &amp; Coupon Post-Formation</th>
+                </tr>
+              </thead>
+              <tbody id="tblDiagnosticResults" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- ONGLET 4 : GESTION DES FORMATIONS (POINT 1 & POINT 2 CIBLAGE EXCLUSIF)-->
+    <!-- ===================================================================== -->
+    <section id="t4" class="sec-panel hidden space-y-6">
+      <!-- Point 1 : Catalogue des thématiques -->
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+        <span class="text-[11px] font-extrabold uppercase tracking-wider text-edevEmerald bg-edevMint px-2.5 py-0.5 rounded-full">Point 1 • Catalogue &amp; Disponibilités</span>
+        <h2 class="text-base sm:text-lg font-extrabold text-edevForest">1. Thématiques de Formation, Formateurs, Financements &amp; Critères</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs" id="cardsCatalogTrainings"></div>
+      </div>
+
+      <!-- Point 2 : Gestion des Bénéficiaires & Champs Écoles (Affectation & Ciblage Exclusif) -->
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-edevAmber bg-amber-50 px-2.5 py-0.5 rounded-full">Point 2 • Synchronisation Diagnostic ↔ Formations</span>
+            <h2 class="text-base sm:text-lg font-extrabold text-edevForest mt-1">2. Gestion des Bénéficiaires &amp; Champs Écoles (Affectation &amp; Ciblage Exclusif)</h2>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Liste déroulante : Champs Écoles vs Parcelles de Démonstration -->
+            <select id="affectUnitTypeFilter" onchange="renderAll()" class="p-2.5 rounded-xl border-2 border-emerald-300 bg-emerald-50 text-edevForest text-xs sm:text-sm font-bold">
+              <option value="ALL">🌐 Toutes les unités (Champs Écoles &amp; Parcelles Démo)</option>
+              <option value="CHAMP_ECOLE">🌱 Champs Écoles uniquement</option>
+              <option value="PARCELLE_DEMO">🚩 Parcelles de Démonstration uniquement</option>
+            </select>
+            <button type="button" onclick="downloadCSV('affectations_formations')" class="px-4 py-2.5 rounded-xl bg-edevForest hover:bg-edevEmerald text-white text-xs sm:text-sm font-bold shadow cursor-pointer">
+              📥 Télécharger le Tableau des Affectations (CSV)
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-yellow-50 border-l-4 border-yellow-500 p-3 rounded-r-xl text-xs text-yellow-950">
+          <strong>Règle d'affectation stricte (Champs Écoles &amp; Parcelles de Démonstration) :</strong> Pour toute unité évaluée en <strong>Jaune (Moyen)</strong> ou <strong>Rouge (Mauvais)</strong>, l'affectation est <strong>exclusivement liée à la liste des propositions de formation issues du suivi post-formation</strong> (sauf autorisation préalable du conseiller).
+        </div>
+
+        <div class="overflow-x-auto max-h-[520px]">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-edevForest text-white sticky top-0">
+                <th class="p-3">Unité (Champ École / Parcelle Démo)</th>
+                <th class="p-3">Difficultés &amp; Besoins (Diagnostic)</th>
+                <th class="p-3">Formations Reçues</th>
+                <th class="p-3">Coupon Post-Formation</th>
+                <th class="p-3">Formation Autorisée à Affecter</th>
+                <th class="p-3">Action / Dérogation</th>
+              </tr>
+            </thead>
+            <tbody id="tblSyncBeneficiaries" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- ONGLET 5 : SUIVI POST-FORMATION « GO TO » (TRIPLE ACCÈS & COUPONS)    -->
+    <!-- ===================================================================== -->
+    <section id="t5" class="sec-panel hidden space-y-6">
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-5">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-edevEmerald bg-edevMint px-2.5 py-0.5 rounded-full">Évaluation Terrain • Champs Écoles &amp; Parcelles Démo</span>
+          <h2 class="text-base sm:text-lg font-extrabold text-edevForest mt-1">🎟️ Suivi Post-Formation « Go to » &amp; Délivrance des Coupons (Vert / Jaune / Rouge)</h2>
+          <p class="text-xs text-slate-500">Accédez à l'unité par <strong>Scan QR Code</strong>, <strong>Contact téléphonique</strong> ou <strong>Nouvel enregistrement</strong> (<em>Parcelle de Démonstration</em> ou <em>Champ École</em>) validé par le supérieur. Visualisez la forme du tracking GPS, la photo et lancez <strong>« Go to »</strong>.</p>
+        </div>
+
+        <!-- Sélecteur des 3 modes d'accès -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <button type="button" id="postBtnModeQR" onclick="setAccessMode('post', 'qr')" class="p-3 rounded-xl border-2 border-edevForest bg-edevForest text-white text-left transition cursor-pointer">
+            <div class="text-[11px] font-bold uppercase text-amber-300">Accès 1 • Carte Agricole</div>
+            <div class="text-xs sm:text-sm font-extrabold">📷 Scannage du QR Code</div>
+          </button>
+          <button type="button" id="postBtnModePhone" onclick="setAccessMode('post', 'phone')" class="p-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-800 text-left transition cursor-pointer">
+            <div class="text-[11px] font-bold uppercase text-edevEmerald">Accès 2 • Sans Carte</div>
+            <div class="text-xs sm:text-sm font-extrabold">📞 Contact Téléphonique</div>
+          </button>
+          <button type="button" id="postBtnModeNew" onclick="setAccessMode('post', 'new')" class="p-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-800 text-left transition cursor-pointer">
+            <div class="text-[11px] font-bold uppercase text-edevAmber">Accès 3 • Nouvel Enregistrement</div>
+            <div class="text-xs sm:text-sm font-extrabold">🛡️ Parcelle Démo / Champ École (+ Validation Chef)</div>
+          </button>
+        </div>
+
+        <!-- Panneau Accès 1 : Scan QR Code -->
+        <div id="postPanelQR" class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center gap-3">
+          <div class="flex-1 min-w-[220px]">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Scanner le QR Code de la carte (Champ École ou Parcelle Démo) :</label>
+            <select id="postUnitSelect" class="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"></select>
+          </div>
+          <button type="button" onclick="triggerPostQrScan()" class="px-4 py-2.5 rounded-xl bg-edevEmerald hover:bg-edevForest text-white text-xs font-bold shadow mt-4 cursor-pointer">
+            📷 Ouvrir par QR Code
+          </button>
+        </div>
+
+        <!-- Panneau Accès 2 : Contact Téléphonique -->
+        <div id="postPanelPhone" class="hidden bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center gap-3">
+          <div class="flex-1 min-w-[220px]">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Saisir le contact téléphonique :</label>
+            <input type="tel" id="postPhoneInput" placeholder="Ex : 97110001" class="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white" />
+          </div>
+          <button type="button" onclick="triggerPostPhoneSearch()" class="px-4 py-2.5 rounded-xl bg-edevForest hover:bg-edevEmerald text-white text-xs font-bold shadow mt-4 cursor-pointer">
+            🔍 Rechercher Fiche
+          </button>
+        </div>
+
+        <!-- Panneau Accès 3 : Nouvel Enregistrement + Validation Supérieur -->
+        <div id="postPanelNew" class="hidden bg-amber-50/70 p-4 rounded-xl border border-amber-300 space-y-4">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <form onsubmit="submitPendingUnit(event, 'post')" class="lg:col-span-7 bg-white p-3.5 rounded-xl border border-amber-200 space-y-2.5 text-xs">
+              <div class="font-extrabold uppercase text-amber-900">Étape 1 : Enregistrer une nouvelle parcelle à évaluer</div>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex items-center gap-1.5 p-2 rounded-lg border border-emerald-300 bg-emerald-50 font-bold cursor-pointer">
+                  <input type="radio" name="postNewType" value="CHAMP_ECOLE" checked onchange="togglePendingTypeFields('post')" />
+                  <span>🌱 Inscription Champ École</span>
+                </label>
+                <label class="flex items-center gap-1.5 p-2 rounded-lg border border-amber-300 bg-amber-50 font-bold cursor-pointer">
+                  <input type="radio" name="postNewType" value="PARCELLE_DEMO" onchange="togglePendingTypeFields('post')" />
+                  <span>🚩 Inscription Parcelle Démo</span>
+                </label>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input type="text" id="postNewNom" required placeholder="Nom & Prénom(s)" class="p-2 rounded-lg border border-slate-300" />
+                <input type="text" id="postNewVillage" required placeholder="Village / Commune" class="p-2 rounded-lg border border-slate-300" />
+                <input type="tel" id="postNewTel" required placeholder="Téléphone (ex. 97332211)" class="p-2 rounded-lg border border-slate-300" />
+                <input type="number" id="postNewSurf" min="0.25" max="20" step="0.25" value="1.50" required placeholder="Superficie GPS (ha)" class="p-2 rounded-lg border border-slate-300" />
+                <select id="postNewFiliere" class="p-2 rounded-lg border border-slate-300 bg-white">
+                  <option value="Maïs">🌽 Maïs</option>
+                  <option value="Riz">🍚 Riz</option>
+                  <option value="Soja">🫘 Soja</option>
+                </select>
+                <select id="postNewParentDemo" class="p-2 rounded-lg border border-emerald-300 bg-white"></select>
+                <input type="text" id="postNewGroupName" placeholder="Nom du groupe de producteurs" class="hidden sm:col-span-2 p-2 rounded-lg border border-amber-300 bg-white" />
+              </div>
+              <button type="submit" class="w-full py-2.5 rounded-lg bg-edevAmber hover:bg-amber-600 text-white font-bold cursor-pointer">
+                📤 Soumettre à la Validation Préalable du Supérieur
+              </button>
+            </form>
+
+            <div class="lg:col-span-5 bg-white p-3.5 rounded-xl border-2 border-edevForest space-y-2 text-xs">
+              <div class="font-extrabold uppercase text-edevForest flex justify-between items-center">
+                <span>Étape 2 : Validation Supérieur</span>
+                <span class="pending-sup-badge bg-red-100 text-red-800 px-2 py-0.5 rounded-full text-[11px]">0</span>
+              </div>
+              <p class="text-[11px] text-slate-500">Approbation requise avant délivrance du coupon :</p>
+              <div class="pending-sup-list space-y-2 max-h-40 overflow-y-auto"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Fiche d'évaluation post-formation -->
+        <div id="postFormationEvalBox" class="border-2 border-edevForest rounded-2xl p-4 bg-slate-50 space-y-4"></div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- ONGLET 6 : RECENSEMENT SIG (KOBO/QFIELD) & CARTES BÉNÉFICIAIRES QR    -->
+    <!-- ===================================================================== -->
+    <section id="t6" class="sec-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Formulaire de Recensement (7 colonnes) -->
+        <div class="lg:col-span-7 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-edevEmerald bg-edevMint px-2.5 py-0.5 rounded-full">SIG Nomade • KoboCollect &amp; QField</span>
+              <h2 class="text-base font-extrabold text-edevForest mt-1">👨‍🌾 Recensement des Champs Écoles &amp; Parcelles de Démonstration</h2>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" id="btnTypeCE" onclick="setRecensementType('CHAMP_ECOLE')" class="px-3 py-1.5 rounded-xl bg-edevForest text-white text-xs font-extrabold shadow cursor-pointer">
+                🌱 + Champ École
+              </button>
+              <button type="button" id="btnTypePD" onclick="setRecensementType('PARCELLE_DEMO')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-300 text-xs font-extrabold cursor-pointer">
+                🚩 + Parcelle Démo
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs">
+            <span class="font-bold text-slate-600">Importation SIG directe :</span>
+            <button type="button" onclick="importFromKoboOrQField('KoboCollect')" class="px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold cursor-pointer">
+              📥 Importer KoboCollect (.xlsx)
+            </button>
+            <button type="button" onclick="importFromKoboOrQField('QField')" class="px-3 py-1.5 rounded-lg bg-edevEmerald hover:bg-edevForest text-white font-bold cursor-pointer">
+              🛰️ Importer QField (.gpkg)
+            </button>
+          </div>
+
+          <form onsubmit="submitFullRecensement(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <input type="hidden" id="recUnitType" value="CHAMP_ECOLE" />
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Nom de famille *</label>
+              <input type="text" id="recNom" required placeholder="Ex : HOUNSOU" class="w-full p-2.5 rounded-xl border border-slate-300 uppercase" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Prénom(s) *</label>
+              <input type="text" id="recPrenom" required placeholder="Ex : Marceline" class="w-full p-2.5 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Village &amp; Commune *</label>
+              <input type="text" id="recVillage" required placeholder="Ex : Houin / Lokossa" class="w-full p-2.5 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Contact téléphonique *</label>
+              <input type="tel" id="recTel" required placeholder="Ex : 97223344" class="w-full p-2.5 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Filière principale *</label>
+              <select id="recFiliere" class="w-full p-2.5 rounded-xl border border-slate-300 bg-white">
+                <option value="Maïs">🌽 Maïs</option>
+                <option value="Riz">🍚 Riz</option>
+                <option value="Soja">🫘 Soja</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Superficie GPS (ha) *</label>
+              <input type="number" id="recSurf" min="0.25" max="20" step="0.25" value="1.50" required class="w-full p-2.5 rounded-xl border border-slate-300 font-bold" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Coordonnées GPS (Lat, Lon) *</label>
+              <input type="text" id="recCoords" value="7.9810, 2.2460" required class="w-full p-2.5 rounded-xl border border-slate-300 font-mono" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">Caractéristique voie d'accès *</label>
+              <select id="recRoadType" class="w-full p-2.5 rounded-xl border border-slate-300 bg-white">
+                <option value="bitume">Route Bitumée (Bon état)</option>
+                <option value="laterite">Piste Latéritique (État moyen)</option>
+                <option value="degradee">Piste Dégradée / Bas-fond</option>
+              </select>
+            </div>
+            <div id="grpParentDemoBox" class="sm:col-span-2">
+              <label class="block font-bold text-edevForest mb-1">Parcelle de Démonstration de rattachement (Réseau) *</label>
+              <select id="recParentDemo" class="w-full p-2.5 rounded-xl border border-emerald-300 bg-emerald-50 font-bold"></select>
+            </div>
+            <div id="grpGroupNameBox" class="hidden sm:col-span-2">
+              <label class="block font-bold text-amber-900 mb-1">Nom du groupement de producteurs en charge *</label>
+              <input type="text" id="recGroupName" placeholder="Ex : Coopérative Maïs Togbin (25 Champs Écoles)" class="w-full p-2.5 rounded-xl border border-amber-300 bg-amber-50" />
+            </div>
+            <div class="sm:col-span-2">
+              <label id="lblPhotoTracking" class="block font-bold text-slate-700 mb-1">Photo du Bénéficiaire &amp; Fichier Tracking QField *</label>
+              <input type="text" id="recTrackingPhoto" value="PHOTO-BENEFICIAIRE.jpg + TRACK-QFIELD-2026.geojson" class="w-full p-2.5 rounded-xl border border-slate-300 font-mono bg-slate-50" />
+            </div>
+            <div class="sm:col-span-2">
+              <button type="submit" class="w-full py-3 rounded-xl bg-edevForest hover:bg-edevEmerald text-white font-extrabold text-sm shadow cursor-pointer">
+                ✅ Enregistrer &amp; Produire la Carte d'Identification QR Code
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Générateur de Carte d'Identification Agricole QR (5 colonnes) -->
+        <div id="qrCardsGeneratorBox" class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-edevAmber bg-amber-50 px-2.5 py-0.5 rounded-full">Carte d'Identification Agricole</span>
+            <h3 class="text-base font-extrabold text-edevForest mt-1">🪪 Production &amp; Impression des Cartes QR</h3>
+          </div>
+          <select id="qrCardSelect" onchange="renderQrCardPreview()" class="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"></select>
+          <div id="printCardArea" class="rounded-2xl border-2 border-edevForest overflow-hidden shadow-md bg-white"></div>
+          <button type="button" onclick="window.print()" class="w-full py-2.5 rounded-xl bg-edevAmber hover:bg-amber-600 text-white font-extrabold text-xs shadow cursor-pointer">
+            🖨️ Imprimer / Exporter Carte QR (PDF)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- ONGLET 7 : GESTION RÉSEAUX & PARCELLES DE DÉMONSTRATION (POINTS 1 & 2)-->
+    <!-- ===================================================================== -->
+    <section id="t7" class="sec-panel hidden space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="bg-white rounded-2xl p-4 border-l-4 border-edevForest shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-500">Parcelles de Démonstration Actives</div>
+          <div id="netKpiDemos" class="text-2xl font-extrabold text-edevForest mt-1">5</div>
+          <div class="text-xs text-slate-500 mt-1">Pôles agricoles régionaux (Bénin)</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border-l-4 border-edevEmerald shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-500">Champs Écoles Rattachés</div>
+          <div id="netKpiFields" class="text-2xl font-extrabold text-edevEmerald mt-1">105</div>
+          <div class="text-xs text-slate-500 mt-1">Norme : 20 à 30 champs écoles / parcelle démo</div>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border-l-4 border-edevAmber shadow-sm">
+          <div class="text-xs font-bold uppercase text-slate-500">Taux de Réussite Réseaux (Évalués)</div>
+          <div id="netKpiSuccess" class="text-2xl font-extrabold text-edevAmber mt-1">0 %</div>
+          <div class="text-xs text-slate-500 mt-1">Coupons Verts sur parcelles évaluées</div>
+        </div>
+      </div>
+
+      <!-- Point 1 : Tableau téléchargeable de gestion des réseaux -->
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-edevEmerald bg-edevMint px-2.5 py-0.5 rounded-full">Point 1 • Pilotage des Réseaux</span>
+            <h2 class="text-base sm:text-lg font-extrabold text-edevForest mt-1">1. Tableau de Gestion des Parcelles de Démonstration &amp; Réseaux de Champs Écoles</h2>
+          </div>
+          <button type="button" onclick="downloadCSV('reseaux_parcelles_demo')" class="px-4 py-2 rounded-xl bg-edevForest hover:bg-edevEmerald text-white text-xs font-bold shadow cursor-pointer">
+            📥 Télécharger Tableau Réseaux (CSV)
+          </button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-edevForest text-white">
+                <th class="p-3 rounded-tl-lg">Parcelle Démo &amp; Groupement</th>
+                <th class="p-3">Filière &amp; Voie d'Accès</th>
+                <th class="p-3">Champs Écoles Rattachés</th>
+                <th class="p-3">Statut Parcelle Démo</th>
+                <th class="p-3">Coupons Champs Écoles</th>
+                <th class="p-3 rounded-tr-lg">Taux de Réussite Réseau</th>
+              </tr>
+            </thead>
+            <tbody id="tblNetworksSummary" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Point 2 : Cartographie des Parcelles de Démonstration & Réseaux de Champs Écoles -->
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-edevAmber bg-amber-50 px-2.5 py-0.5 rounded-full">Point 2 • Topologie Spatiale des Réseaux</span>
+            <h2 class="text-base sm:text-lg font-extrabold text-edevForest mt-1">2. Cartographie des Parcelles de Démonstration &amp; Réseaux de Champs Écoles</h2>
+          </div>
+          <select id="dedNetSelect" onchange="renderDedicatedNetworksMap()" class="p-2 rounded-xl border border-emerald-300 bg-emerald-50 text-edevForest text-xs font-bold"></select>
+        </div>
+        <div id="networksDedicatedMap" class="border-2 border-slate-200"></div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- ONGLET 8 : AUDIO LOCAL (7 LANGUES), VIGUEUR NDVI & STATS AGRICOLES    -->
+    <!-- ===================================================================== -->
+    <section id="t8" class="sec-panel hidden space-y-6">
+      <!-- Capsules Techniques Audio-Visuelles en 7 Langues Locales -->
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">Extension 8A • Inclusion &amp; Faible Littératie</span>
+            <h2 class="text-base sm:text-lg font-extrabold text-edevForest mt-1">🔊 Fiches Techniques Audio-Visuelles en Langues Locales</h2>
+            <p class="text-xs sm:text-sm text-slate-600">Diffusion de capsules vocales de la formation faisant objet de suivi post-formation (<strong>Fon, Yoruba, Bariba, Dendi, Mina, Adja et Kotafon</strong>) associées à chaque coupon <strong>Moyen (Jaune)</strong> ou <strong>Mauvais (Rouge)</strong> pour faciliter l'auto-apprentissage sans maîtrise de la lecture.</p>
+          </div>
+        </div>
+
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Choisir la langue nationale :</label>
+            <select id="audioLangSelect" class="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+              <option value="Fon">🇧🇯 Fon (Sud &amp; Centre Bénin)</option>
+              <option value="Yoruba">🇧🇯 Yoruba / Nago (Collines &amp; Plateau)</option>
+              <option value="Bariba">🇧🇯 Bariba / Baatonum (Borgou &amp; Alibori)</option>
+              <option value="Dendi">🇧🇯 Dendi (Alibori / Niger)</option>
+              <option value="Mina">🇧🇯 Mina / Gen (Mono &amp; Littoral)</option>
+              <option value="Adja">🇧🇯 Adja (Couffo &amp; Mono)</option>
+              <option value="Kotafon">🇧🇯 Kotafon (Mono)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Thématique post-formation :</label>
+            <select id="audioTopicSelect" class="w-full p-2.5 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+              <option value="Micro-dosage engrais NPK & Urée">Micro-dosage engrais NPK &amp; Urée</option>
+              <option value="Lutte biologique contre la chenille">Lutte biologique contre la chenille</option>
+              <option value="Gestion de l'eau en bas-fond rizicole">Gestion de l'eau en bas-fond rizicole</option>
+            </select>
+          </div>
+          <button type="button" onclick="playLocalAudioCapsule()" class="w-full py-2.5 px-4 rounded-xl bg-edevForest hover:bg-edevEmerald text-white font-extrabold text-xs sm:text-sm shadow flex items-center justify-center gap-2 cursor-pointer">
+            <span>▶️</span> Écouter Capsule Vocale Démo
+          </button>
+          <div id="audioStatusBox" class="hidden md:col-span-3 text-xs text-edevForest font-semibold bg-edevMint p-2.5 rounded-lg border border-emerald-300"></div>
+        </div>
+      </div>
+
+      <!-- SECTION 8B : RÉSEAU DES PARCELLES DE DÉMONSTRATION & VIGUEUR NDVI -->
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">Extension 8B • Télédétection Satellitaire Sentinel-2</span>
+            <h2 class="text-base sm:text-lg font-extrabold text-edevForest mt-1">🛰️ Réseau des Parcelles de Démonstration &amp; Vigueur NDVI</h2>
+            <p class="text-xs sm:text-sm text-slate-600">Comparaison de l'indice de vigueur végétative (NDVI) entre les <strong>Parcelles de Démonstration</strong>, les <strong>Champs Écoles Accompagnés</strong> et les <strong>Champs Non Accompagnés</strong>.</p>
+          </div>
+          <span class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-extrabold text-edevForest">
+            Gain NDVI moyen : +53,6 % vs Champs Non Accompagnés
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <!-- Tableau NDVI (7 colonnes) -->
+          <div class="lg:col-span-7 overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-edevForest text-white">
+                  <th class="p-2.5 rounded-tl-lg">Réseau / Filière</th>
+                  <th class="p-2.5">Démonstration<br><span class="font-normal text-[10px] text-emerald-200">(Indice NDVI)</span></th>
+                  <th class="p-2.5">Champs Écoles Accompagnés<br><span class="font-normal text-[10px] text-emerald-200">(Indice NDVI)</span></th>
+                  <th class="p-2.5 rounded-tr-lg">Champs Non Accompagnés<br><span class="font-normal text-[10px] text-amber-200">(Indice NDVI)</span></th>
+                </tr>
+              </thead>
+              <tbody id="tblNdviComparison" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+
+          <!-- Graphique Comparatif NDVI (5 colonnes) -->
+          <div class="lg:col-span-5 bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+            <h3 class="text-xs font-extrabold uppercase text-edevForest">📊 Graphique Comparatif de Vigueur NDVI (0 à 1)</h3>
+            <div class="flex flex-wrap gap-3 text-[11px] font-bold">
+              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-edevForest inline-block"></span> Démonstration</span>
+              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-emerald-500 inline-block"></span> Champs Écoles Accompagnés</span>
+              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-amber-500 inline-block"></span> Champs Non Accompagnés</span>
+            </div>
+            <div id="chartNdviBars" class="space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- Cartographie en dégradé de couleurs NDVI -->
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs sm:text-sm font-extrabold text-edevForest">🗺️ Cartographie en Dégradé de Couleurs — Vigueur NDVI par Réseau (Bénin)</h3>
+            <div class="flex items-center gap-2 text-[11px] font-bold">
+              <span class="text-slate-600">Gradient NDVI :</span>
+              <span class="px-2 py-0.5 rounded" style="background:#86EFAC;color:#064E3B;">0,70–0,73</span>
+              <span class="px-2 py-0.5 rounded text-white" style="background:#10B981;">0,74–0,76</span>
+              <span class="px-2 py-0.5 rounded text-white" style="background:#047857;">0,77–0,79</span>
+              <span class="px-2 py-0.5 rounded text-white" style="background:#064E3B;">≥ 0,80</span>
+            </div>
+          </div>
+          <div id="ndviGradientMap" style="height: 310px; width: 100%; border-radius: 0.75rem; z-index: 1;" class="border border-slate-300"></div>
+        </div>
+      </div>
+
+      <!-- SECTION 8C : RÉSEAU DES PARCELLES DE DÉMONSTRATION & VIGUEUR ISSUS DES STATISTIQUES AGRICOLES -->
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">Extension 8C • Enquêtes Agronomiques &amp; Carrés de Rendement</span>
+            <h2 class="text-base sm:text-lg font-extrabold text-edevForest mt-1">🌾 Réseau des Parcelles de Démonstration &amp; Vigueur issus des Statistiques Agricoles</h2>
+            <p class="text-xs sm:text-sm text-slate-600">Suivi comparatif des rendements mesurés (kg/ha) et taux de levée entre les <strong>Parcelles de Démonstration</strong>, les <strong>Champs Écoles Accompagnés</strong> et les <strong>Champs Non Accompagnés</strong>.</p>
+          </div>
+          <span class="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-extrabold text-amber-900">
+            📈 Gain moyen mesuré (Coupons Verts) : +34 % de rendement maïs/riz
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <!-- Tableau Statistiques Agricoles (7 colonnes) -->
+          <div class="lg:col-span-7 overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-edevForest text-white">
+                  <th class="p-2.5 rounded-tl-lg">Réseau / Filière</th>
+                  <th class="p-2.5">Démonstration<br><span class="font-normal text-[10px] text-emerald-200">(Rendement / Levée)</span></th>
+                  <th class="p-2.5">Champs Écoles Accompagnés<br><span class="font-normal text-[10px] text-emerald-200">(Rendement / Gain)</span></th>
+                  <th class="p-2.5 rounded-tr-lg">Champs Non Accompagnés<br><span class="font-normal text-[10px] text-amber-200">(Rendement Réf.)</span></th>
+                </tr>
+              </thead>
+              <tbody id="tblAgriStatsComparison" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+
+          <!-- Graphique Comparatif Statistiques Agricoles (5 colonnes) -->
+          <div class="lg:col-span-5 bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+            <h3 class="text-xs font-extrabold uppercase text-edevForest">📊 Graphique Comparatif des Rendements (kg/ha)</h3>
+            <div class="flex flex-wrap gap-3 text-[11px] font-bold">
+              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-amber-700 inline-block"></span> Démonstration</span>
+              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-edevAmber inline-block"></span> Champs Écoles Accompagnés</span>
+              <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm bg-slate-400 inline-block"></span> Champs Non Accompagnés</span>
+            </div>
+            <div id="chartAgriStatsBars" class="space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- Cartographie en dégradé de couleurs Statistiques Agricoles -->
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs sm:text-sm font-extrabold text-edevForest">🗺️ Cartographie en Dégradé de Couleurs — Rendements &amp; Vigueur Statistique par Réseau</h3>
+            <div class="flex items-center gap-2 text-[11px] font-bold">
+              <span class="text-slate-600">Gradient Rendement :</span>
+              <span class="px-2 py-0.5 rounded" style="background:#FDE68A;color:#78350F;">&lt; 2 000 kg/ha</span>
+              <span class="px-2 py-0.5 rounded text-white" style="background:#F59E0B;">2 000–2 600 kg/ha</span>
+              <span class="px-2 py-0.5 rounded text-white" style="background:#D97706;">2 601–3 100 kg/ha</span>
+              <span class="px-2 py-0.5 rounded text-white" style="background:#92400E;">&gt; 3 100 kg/ha</span>
+            </div>
+          </div>
+          <div id="agriStatsGradientMap" style="height: 310px; width: 100%; border-radius: 0.75rem; z-index: 1;" class="border border-slate-300"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- PIED DE PAGE CORPORATE -->
+  <footer class="bg-edevForest text-emerald-100 text-xs py-4 px-4 mt-auto border-t-2 border-edevAmber no-print">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div><strong class="text-white">E-DEVELOPMENT S.A.S.</strong> — Ingénierie Spatiale, Numérisation &amp; Données • <em>AgriEdev_Conseil v5 (SIS-Conseil)</em></div>
+      <div>5 Réseaux &amp; 105 Champs Écoles Bénin • Offline-First • Google Maps « Go to » • Audio 7 Langues Locales</div>
+    </div>
+  </footer>
+
+  <!-- TOAST -->
+  <div id="toastMsg" class="fixed bottom-5 right-5 z-[1000] hidden bg-edevForest text-white px-5 py-3.5 rounded-xl shadow-2xl border-l-4 border-edevAmber text-sm font-semibold max-w-md no-print"></div>
+
+  <script>
+    // =========================================================================
+    // 1. CATALOGUE & DONNÉES PROVISOIRES (5 RÉSEAUX & 105 CHAMPS ÉCOLES BÉNIN)
+    // =========================================================================
+    const ROAD_META = {
+      bitume: { label: "Route Bitumée (Bon état)", color: "#059669", dash: null, vehicle: "🚛 Camion, Pick-up 4x4, Véhicule léger ou Moto" },
+      laterite: { label: "Piste Latéritique (État moyen)", color: "#EAB308", dash: "8, 6", vehicle: "🛻 Pick-up 4x4, Tricycle motorisé ou Moto" },
+      degradee: { label: "Piste Dégradée / Bas-fond", color: "#DC2626", dash: "4, 6", vehicle: "🛺 Tricycle motorisé ou Moto tout-terrain uniquement" }
+    };
+
+    const TRAININGS_CATALOG = [
+      { id: "FRM-01", theme: "Gestion intégrée de la fertilité des sols (GIFS) & Micro-dosage", trainer: "Dr. K. Mensah (INRAB)", funding: "Banque Mondiale / FSRP", capacity: 60 },
+      { id: "FRM-02", theme: "Itinéraire technique du Riz irrigué et bas-fonds (SRI)", trainer: "Ing. A. Bio (ATDA)", funding: "FIDA / ProCaR", capacity: 50 },
+      { id: "FRM-03", theme: "Lutte intégrée contre la chenille légionnaire & biopesticides", trainer: "M. S. Dossou (DPV)", funding: "FAO / TCP", capacity: 55 },
+      { id: "FRM-04", theme: "Gestion simplifiée d'exploitation & Warrantage coopératif", trainer: "Mme F. Alassane (E-DEV)", funding: "Union Coopérative", capacity: 45 }
+    ];
+
+    function buildBeninDataset() {
+      const networks = [
+        {
+          id: "PD-01", networkLabel: "Réseau 1 — Mono/Couffo (Lokossa)",
+          groupName: "Groupement Producteurs Maïs Agbanto (21 Champs Écoles)",
+          nom: "ADJOVI", prenom: "Kossi (Président)", village: "Agbanto / Lokossa", tel: "97110001",
+          filiere: "Maïs", surf: 3.5, lat: 6.6450, lon: 1.7200, roadType: "bitume", coupon: "BON", countCE: 21,
+          villages: ["Agbanto-Nord", "Houin", "Ouèdèmè", "Totchangni", "Lokogohoué", "Athiémé", "Bopa"]
+        },
+        {
+          id: "PD-02", networkLabel: "Réseau 2 — Zou/Collines (Glazoué)",
+          groupName: "Union Rizicole Bas-Fonds Glazoué (21 Champs Écoles)",
+          nom: "CHABI", prenom: "Alassane (Responsable)", village: "Tèkpo / Glazoué", tel: "96445503",
+          filiere: "Riz", surf: 4.0, lat: 7.9750, lon: 2.2420, roadType: "laterite", coupon: "MOYEN", countCE: 21,
+          villages: ["Tèkpo", "Gomè", "Kpakpaza", "Ouoghi", "Savè-Centre", "Dassa-Zoumè", "Thio"]
+        },
+        {
+          id: "PD-03", networkLabel: "Réseau 3 — Borgou (Parakou / N'Dali)",
+          groupName: "Coopérative Soja & Maïs Borgou-Sud (21 Champs Écoles)",
+          nom: "SABI", prenom: "Bio Boubacar (Président)", village: "Bori / N'Dali", tel: "95221103",
+          filiere: "Soja", surf: 4.5, lat: 9.3550, lon: 2.6150, roadType: "bitume", coupon: "BON", countCE: 21,
+          villages: ["Bori", "N'Dali", "Tchaourou", "Parakou-Est", "Sirarou", "Bembèrèkè", "Nikki"]
+        },
+        {
+          id: "PD-04", networkLabel: "Réseau 4 — Alibori (Kandi / Banikoara)",
+          groupName: "Fédération Céréalière Alibori-Nord (21 Champs Écoles)",
+          nom: "MAMA", prenom: "Zénabou (Présidente)", village: "Angaradébou / Kandi", tel: "97883304",
+          filiere: "Maïs", surf: 5.0, lat: 11.1280, lon: 2.9360, roadType: "laterite", coupon: "NON_SUIVI", countCE: 21,
+          villages: ["Angaradébou", "Kandi-Ouest", "Banikoara", "Gogounou", "Ségbana", "Malanville", "Karimama"]
+        },
+        {
+          id: "PD-05", networkLabel: "Réseau 5 — Atacora/Donga (Natitingou / Djougou)",
+          groupName: "Groupement Agro-Écologique Atacora (21 Champs Écoles)",
+          nom: "N'TCHA", prenom: "Yvette (Responsable)", village: "Perma / Natitingou", tel: "96774405",
+          filiere: "Riz", surf: 3.2, lat: 10.2950, lon: 1.3850, roadType: "degradee", coupon: "MAUVAIS", countCE: 21,
+          villages: ["Perma", "Natitingou", "Toucountouna", "Djougou", "Boukoumbé", "Tanguiéta", "Kouandé"]
+        }
+      ];
+
+      const units = [];
+      const nomsList = ["SOSSOU", "TOSSOU", "KORA", "BANI", "DOSSOU", "GBAGUIDI", "AGBO", "OLOUWA", "YAROU", "KASSA", "HOUNSOU", "AKPO", "TCHAOU", "BIO", "ZINSOU"];
+      const prenomsList = ["Mathieu", "Félicité", "Salimata", "Sabirou", "Clarisse", "Sylvain", "Rachidatou", "Moussa", "Bernadette", "Ibrahim", "Rosine", "Gérard", "Aïssatou", "Codjo", "Mariam"];
+      const couponsPattern = ["BON", "BON", "MOYEN", "MAUVAIS", "NON_SUIVI", "BON", "NON_SUIVI", "MOYEN", "BON", "NON_SUIVI"];
+      const roadsPattern = ["bitume", "laterite", "degradee", "bitume", "laterite"];
+      const diffCatalog = [
+        "Baisse de fertilité des sols",
+        "Attaques de chenille légionnaire",
+        "Mauvaise maîtrise de l'eau en bas-fond",
+        "Enherbement précoce et manque de sarclage",
+        "Difficulté de calcul des marges"
+      ];
+
+      let ceCounter = 1;
+      networks.forEach((net, nIdx) => {
+        units.push({
+          id: net.id,
+          unitType: "PARCELLE_DEMO",
+          parentDemoId: null,
+          networkLabel: net.networkLabel,
+          groupName: net.groupName,
+          nom: net.nom,
+          prenom: net.prenom,
+          village: net.village,
+          tel: net.tel,
+          filiere: net.filiere,
+          surf: net.surf,
+          lat: net.lat,
+          lon: net.lon,
+          roadType: net.roadType,
+          photoTypeLabel: "Photo de la plaque signalétique de démonstration",
+          trackingRef: `POLY-${net.id}.geojson (Polygone fermé • Photo plaque)`,
+          targetNetworkSize: net.countCE,
+          status: "VALIDÉ",
+          difficulties: [diffCatalog[nIdx % diffCatalog.length]],
+          needs: [TRAININGS_CATALOG[nIdx % TRAININGS_CATALOG.length].theme],
+          receivedTrainings: [TRAININGS_CATALOG[nIdx % TRAININGS_CATALOG.length].theme],
+          coupon: net.coupon,
+          couponCause: (net.coupon === "MOYEN" || net.coupon === "MAUVAIS") ? "Besoin de renforcement technique collectif" : "",
+          proposedTrainings: [TRAININGS_CATALOG[(nIdx + 1) % TRAININGS_CATALOG.length].theme],
+          couponAction: net.coupon === "NON_SUIVI"
+            ? "Parcelle de démonstration recensée — Visite post-formation programmée."
+            : (net.coupon === "BON" ? "Parcelle vitrine performante pour les 21 champs écoles." : "Appui-conseil ciblé programmé avec le groupement."),
+          advisorOverride: false,
+          synced: true
+        });
+
+        for (let i = 0; i < net.countCE; i++) {
+          const ceId = "CE-" + String(ceCounter).padStart(3, "0");
+          const angle = (i / net.countCE) * 2 * Math.PI + (nIdx * 0.4);
+          const dist = 0.04 + ((i % 5) * 0.032);
+          const lat = +(net.lat + Math.sin(angle) * dist).toFixed(4);
+          const lon = +(net.lon + Math.cos(angle) * dist * 1.1).toFixed(4);
+          const coupon = couponsPattern[(ceCounter + nIdx) % couponsPattern.length];
+          const roadType = roadsPattern[(ceCounter + i) % roadsPattern.length];
+          const trIdx = (ceCounter + nIdx) % TRAININGS_CATALOG.length;
+          const propIdx = (trIdx + 1) % TRAININGS_CATALOG.length;
+          const villageName = `${net.villages[i % net.villages.length]} (${net.village.split("/")[1]?.trim() || "Bénin"})`;
+
+          units.push({
+            id: ceId,
+            unitType: "CHAMP_ECOLE",
+            parentDemoId: net.id,
+            networkLabel: net.networkLabel,
+            groupName: `${net.id} — ${net.groupName.split("(")[0].trim()}`,
+            nom: nomsList[(ceCounter + i) % nomsList.length],
+            prenom: prenomsList[(ceCounter * 2 + i) % prenomsList.length],
+            village: villageName,
+            tel: String(95000000 + ceCounter * 137).slice(0, 8),
+            filiere: net.filiere,
+            surf: +(1.0 + (i % 4) * 0.5).toFixed(2),
+            lat: lat,
+            lon: lon,
+            roadType: roadType,
+            photoTypeLabel: "Photo du bénéficiaire & parcelle champ école",
+            trackingRef: `TRACK-${ceId}.geojson (4 sommets • Photo bénéficiaire)`,
+            status: "VALIDÉ",
+            difficulties: [diffCatalog[(ceCounter + i) % diffCatalog.length]],
+            needs: [TRAININGS_CATALOG[trIdx].theme],
+            receivedTrainings: coupon === "NON_SUIVI" ? [] : [TRAININGS_CATALOG[trIdx].theme],
+            coupon: coupon,
+            couponCause: (coupon === "MOYEN" || coupon === "MAUVAIS") ? "Écartement ou micro-dosage à corriger sur le champ école" : "",
+            proposedTrainings: (coupon === "MOYEN" || coupon === "MAUVAIS") ? [TRAININGS_CATALOG[propIdx].theme] : [],
+            couponAction: coupon === "NON_SUIVI"
+              ? "Champ école non encore suivi (statut Gris) — Planifier visite terrain via Go to."
+              : (coupon === "BON" ? "Bonne application des pratiques sur le champ école." : "Appui-conseil ciblé + capsule audio en langue locale."),
+            advisorOverride: false,
+            synced: true
+          });
+          ceCounter++;
+        }
+      });
+
+      return units;
+    }
+
+    const INITIAL_CONSEIL_V5 = {
+      isOnline: true,
+      activeDiagId: "CE-001",
+      activePostId: "CE-003",
+      modules: { networks: true, cards: true, ext: true },
+      trainings: TRAININGS_CATALOG,
+      units: buildBeninDataset()
+    };
+
+    let state = JSON.parse(localStorage.getItem("agriedev_conseil_v5_benin100")) || JSON.parse(JSON.stringify(INITIAL_CONSEIL_V5));
+    let map = null;
+    let dedicatedMap = null;
+    let ndviMap = null;
+    let agriStatsMap = null;
+    let baseLayers = {};
+    let currentLayerKey = "gmaps_road";
+    let currentLayerObj = null;
+    let tileErrors = 0;
+    let markersLayer = null;
+    let dedicatedLayer = null;
+
+    const COMPARATIVE_NETWORK_METRICS = [
+      {
+        id: "PD-01", label: "PD-01 — Mono/Couffo", filiere: "Maïs", lat: 6.6450, lon: 1.7200,
+        ndviDemo: 0.79, ndviAcc: 0.74, ndviNonAcc: 0.46,
+        yieldDemo: 2680, yieldAcc: 2510, yieldNonAcc: 1850, leveeAcc: "94 %"
+      },
+      {
+        id: "PD-02", label: "PD-02 — Zou/Collines", filiere: "Riz", lat: 7.9750, lon: 2.2420,
+        ndviDemo: 0.82, ndviAcc: 0.78, ndviNonAcc: 0.51,
+        yieldDemo: 3350, yieldAcc: 3190, yieldNonAcc: 2400, leveeAcc: "96 %"
+      },
+      {
+        id: "PD-03", label: "PD-03 — Borgou", filiere: "Soja", lat: 9.3550, lon: 2.6150,
+        ndviDemo: 0.76, ndviAcc: 0.72, ndviNonAcc: 0.48,
+        yieldDemo: 1840, yieldAcc: 1740, yieldNonAcc: 1300, leveeAcc: "91 %"
+      },
+      {
+        id: "PD-04", label: "PD-04 — Alibori", filiere: "Maïs", lat: 11.1280, lon: 2.9360,
+        ndviDemo: 0.77, ndviAcc: 0.71, ndviNonAcc: 0.46,
+        yieldDemo: 2610, yieldAcc: 2430, yieldNonAcc: 1820, leveeAcc: "92 %"
+      },
+      {
+        id: "PD-05", label: "PD-05 — Atacora/Donga", filiere: "Riz", lat: 10.2950, lon: 1.3850,
+        ndviDemo: 0.80, ndviAcc: 0.75, ndviNonAcc: 0.50,
+        yieldDemo: 3220, yieldAcc: 3080, yieldNonAcc: 2295, leveeAcc: "95 %"
+      }
+    ];
+
+    function saveState() {
+      localStorage.setItem("agriedev_conseil_v5_benin100", JSON.stringify(state));
+      renderAll();
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById("toastMsg");
+      if (!box) return;
+      box.textContent = msg;
+      box.classList.remove("hidden");
+      setTimeout(() => box.classList.add("hidden"), 3800);
+    }
+
+    function toggleModulesPanel() {
+      const drawer = document.getElementById("modulesConfigDrawer");
+      if (drawer) drawer.classList.toggle("hidden");
+    }
+
+    function applyModuleFlags() {
+      state.modules.networks = document.getElementById("mod_networks").checked;
+      state.modules.cards = document.getElementById("mod_cards").checked;
+      state.modules.ext = document.getElementById("mod_ext").checked;
+      saveState();
+      showToast("⚙️ Configuration modulaire appliquée.");
+    }
+
+    function toggleOnlineStatus() {
+      state.isOnline = !state.isOnline;
+      saveState();
+      updateMapLayerState();
+      showToast(state.isOnline
+        ? "🌐 Mode En Ligne actif : cartes Google/Satellite et synchronisation disponibles."
+        : "📴 Mode Hors Ligne (Cache Local) : moteur Canvas local activé.");
+    }
+
+    function syncCentralBase() {
+      if (!state.isOnline) {
+        showToast("⚠️ Impossible de synchroniser en Mode Hors Ligne. Basculez en Mode En Ligne.");
+        return;
+      }
+      let c = 0;
+      state.units.forEach(u => {
+        if (!u.synced) {
+          u.synced = true;
+          c++;
+        }
+      });
+      saveState();
+      showToast(c > 0 ? `✅ ${c} fiche(s) synchronisée(s) avec la base centrale !` : "✅ Base centrale déjà à jour.");
+    }
+
+    function openSection(tabId, btnEl) {
+      document.querySelectorAll(".sec-panel").forEach(p => p.classList.add("hidden"));
+      document.querySelectorAll(".nav-tab").forEach(b => b.classList.remove("active"));
+      const target = document.getElementById(tabId);
+      if (target) target.classList.remove("hidden");
+      if (btnEl) btnEl.classList.add("active");
+      if (tabId === "t1" && map) {
+        setTimeout(() => map.invalidateSize(), 150);
+      }
+      if (tabId === "t7") {
+        setTimeout(() => {
+          if (!dedicatedMap) initDedicatedNetworksMap();
+          else dedicatedMap.invalidateSize();
+          renderDedicatedNetworksMap();
+        }, 150);
+      }
+      if (tabId === "t8") {
+        setTimeout(() => {
+          renderComparativeAnalytics();
+        }, 150);
+      }
+    }
+
+    // =========================================================================
+    // 2. MOTEUR CARTOGRAPHIQUE MULTI-COUCHES & TUILES CANVAS HORS LIGNE
+    // =========================================================================
+    const OfflineCanvasTiles = L.GridLayer.extend({
+      createTile: function (coords) {
+        const tile = document.createElement("canvas");
+        const size = this.getTileSize();
+        tile.width = size.x;
+        tile.height = size.y;
+        const ctx = tile.getContext("2d");
+
+        ctx.fillStyle = "#EEF4F0";
+        ctx.fillRect(0, 0, size.x, size.y);
+
+        const seed = Math.abs((coords.x * 73856093) ^ (coords.y * 19349663) ^ (coords.z * 83492791));
+        ctx.fillStyle = (seed % 3 === 0) ? "rgba(46, 111, 64, 0.08)" : "rgba(217, 119, 6, 0.05)";
+        ctx.fillRect((seed % 120) + 12, ((seed >> 3) % 110) + 12, 85, 65);
+
+        ctx.strokeStyle = "rgba(27, 77, 62, 0.14)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, (seed % 180) + 30);
+        ctx.bezierCurveTo(85, ((seed >> 2) % 200) + 20, 170, ((seed >> 4) % 200) + 20, 256, ((seed >> 1) % 180) + 40);
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(27, 77, 62, 0.12)";
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 256; i += 64) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+        }
+        ctx.strokeStyle = "rgba(27, 77, 62, 0.25)";
+        ctx.strokeRect(0, 0, size.x, size.y);
+
+        const n = Math.pow(2, coords.z);
+        const lonDeg = ((coords.x / n) * 360 - 180).toFixed(2);
+        const latRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * coords.y) / n)));
+        const latDeg = ((latRad * 180) / Math.PI).toFixed(2);
+
+        ctx.fillStyle = "rgba(27, 77, 62, 0.58)";
+        ctx.font = "600 10px Inter, sans-serif";
+        ctx.fillText(`OFFLINE SIG • Z${coords.z}/${coords.x}/${coords.y}`, 10, 18);
+        ctx.font = "500 9px monospace";
+        ctx.fillText(`${latDeg}°N, ${lonDeg}°E`, 10, 31);
+        ctx.fillStyle = "rgba(27, 77, 62, 0.2)";
+        ctx.font = "bold 9px Inter, sans-serif";
+        ctx.fillText("E-DEVELOPMENT S.A.S.", 135, 246);
+        return tile;
+      }
+    });
+
+    function initConseilMap() {
+      try {
+        map = L.map("conseilMap").setView([9.15, 2.25], 7);
+        baseLayers = {
+          gmaps_road: L.tileLayer("https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
+            maxZoom: 20, subdomains: ["mt0", "mt1", "mt2", "mt3"], attribution: "&copy; Google Maps Plan • E-DEVELOPMENT S.A.S."
+          }),
+          gmaps_hybrid: L.tileLayer("https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}", {
+            maxZoom: 20, subdomains: ["mt0", "mt1", "mt2", "mt3"], attribution: "&copy; Google Maps Hybride • E-DEVELOPMENT S.A.S."
+          }),
+          esri_sat: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+            maxZoom: 19, attribution: "&copy; Esri World Imagery • E-DEVELOPMENT S.A.S."
+          }),
+          offline_canvas: new OfflineCanvasTiles({
+            maxZoom: 20, attribution: "Moteur Canvas Hors Ligne • E-DEVELOPMENT S.A.S."
+          })
+        };
+
+        Object.keys(baseLayers).forEach(k => {
+          if (k !== "offline_canvas") {
+            baseLayers[k].on("tileerror", () => {
+              tileErrors++;
+              if (tileErrors >= 3 && currentLayerKey !== "offline_canvas") {
+                tileErrors = 0;
+                switchBaseLayer("offline_canvas", true);
+                showToast("⚠️ Réseau indisponible : bascule automatique sur le fond Canvas Hors Ligne.");
+              }
+            });
+          }
+        });
+
+        markersLayer = L.layerGroup().addTo(map);
+        updateMapLayerState();
+        populateMapDropdowns();
+        renderMapPoints();
+      } catch (e) {
+        console.warn("Erreur init carte:", e);
+      }
+    }
+
+    function initDedicatedNetworksMap() {
+      try {
+        dedicatedMap = L.map("networksDedicatedMap").setView([9.15, 2.25], 7);
+        L.tileLayer("https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
+          maxZoom: 20, subdomains: ["mt0", "mt1", "mt2", "mt3"], attribution: "&copy; Google Maps • Réseaux E-DEVELOPMENT S.A.S."
+        }).addTo(dedicatedMap);
+        dedicatedLayer = L.layerGroup().addTo(dedicatedMap);
+        renderDedicatedNetworksMap();
+      } catch (e) {}
+    }
+
+    function switchBaseLayer(key, silent = false) {
+      if (!map || !baseLayers[key]) return;
+      tileErrors = 0;
+      if (currentLayerObj && map.hasLayer(currentLayerObj)) {
+        map.removeLayer(currentLayerObj);
+      }
+      currentLayerKey = key;
+      currentLayerObj = baseLayers[key];
+      currentLayerObj.addTo(map);
+
+      const banner = document.getElementById("offlineMapBanner");
+      if (banner) banner.classList.toggle("hidden", key !== "offline_canvas" && state.isOnline);
+      document.querySelectorAll(".bm-btn").forEach(b => {
+        const isCur = b.getAttribute("data-bm") === key;
+        b.className = isCur
+          ? "bm-btn px-2 py-1 rounded bg-edevForest text-white font-bold text-[11px] cursor-pointer"
+          : (b.getAttribute("data-bm") === "offline_canvas"
+            ? "bm-btn px-2 py-1 rounded bg-amber-100 border border-amber-300 text-amber-900 font-bold text-[11px] cursor-pointer"
+            : "bm-btn px-2 py-1 rounded bg-white border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer");
+      });
+      if (!silent && key !== "offline_canvas" && !state.isOnline) {
+        showToast("ℹ️ Mode Hors Ligne : bascule Canvas automatique si réseau indisponible.");
+      }
+    }
+
+    function updateMapLayerState() {
+      if (!map) return;
+      if (state.isOnline) {
+        switchBaseLayer(currentLayerKey === "offline_canvas" ? "gmaps_road" : currentLayerKey, true);
+      } else {
+        switchBaseLayer("offline_canvas", true);
+      }
+    }
+
+    function getCouponColorHex(coupon) {
+      if (coupon === "BON") return "#059669";       // Vert
+      if (coupon === "MOYEN") return "#EAB308";     // Jaune
+      if (coupon === "MAUVAIS") return "#DC2626";   // Rouge
+      return "#6B7280";                             // Gris (Non suivi)
+    }
+
+    function buildUnitPhotoVisual(u, compact = false) {
+      const rMeta = ROAD_META[u.roadType] || ROAD_META.bitume;
+      const isDemo = u.unitType === "PARCELLE_DEMO";
+      const cropCol = u.filiere === "Riz" ? "#047857" : (u.filiere === "Soja" ? "#15803D" : "#1B4D3E");
+      const statusTxt = u.coupon === "NON_SUIVI" ? "NON SUIVI (GRIS)" : `COUPON ${u.coupon}`;
+      const heightClass = compact ? "h-20" : "h-32";
+
+      if (isDemo) {
+        return `
+          <svg viewBox="0 0 400 128" class="w-full ${heightClass} rounded-xl border border-slate-300 shadow-inner">
+            <rect width="400" height="36" fill="#0F172A"/>
+            <rect y="36" width="400" height="52" fill="${cropCol}"/>
+            <rect y="88" width="400" height="40" fill="${rMeta.color}"/>
+            <rect x="115" y="18" width="170" height="64" rx="6" fill="#FFFFFF" stroke="#1B4D3E" stroke-width="3"/>
+            <rect x="195" y="82" width="10" height="34" fill="#475569"/>
+            <rect x="115" y="18" width="170" height="16" fill="#1B4D3E"/>
+            <text x="200" y="29" text-anchor="middle" fill="#FBBF24" font-size="8.5" font-weight="extrabold">🚩 PLAQUE PARCELLE DÉMO</text>
+            <text x="200" y="48" text-anchor="middle" fill="#1B4D3E" font-size="11" font-weight="extrabold">${u.id} • ${u.filiere.toUpperCase()}</text>
+            <text x="200" y="61" text-anchor="middle" fill="#334155" font-size="8.5" font-weight="bold">${u.village}</text>
+            <text x="200" y="74" text-anchor="middle" fill="#059669" font-size="8.5" font-weight="extrabold">${statusTxt}</text>
+          </svg>
+        `;
+      }
+
+      return `
+        <svg viewBox="0 0 400 128" class="w-full ${heightClass} rounded-xl border border-slate-300 shadow-inner">
+          <rect width="400" height="34" fill="#1E3A8A"/>
+          <circle cx="362" cy="17" r="9" fill="#FDE047"/>
+          <rect y="34" width="400" height="52" fill="${cropCol}"/>
+          <path d="M120,86 L165,36 M155,86 L200,36 M190,86 L235,36 M225,86 L270,36 M260,86 L305,36" stroke="#A7F3D0" stroke-width="2" stroke-dasharray="4,4"/>
+          <rect y="86" width="400" height="42" fill="${rMeta.color}"/>
+          <rect x="12" y="12" width="86" height="86" rx="10" fill="#ECFDF5" stroke="#D97706" stroke-width="2.5"/>
+          <circle cx="55" cy="40" r="15" fill="#1B4D3E"/>
+          <path d="M30,82 C30,63 80,63 80,82" fill="#2E6F40"/>
+          <text x="55" y="93" text-anchor="middle" fill="#1B4D3E" font-size="8" font-weight="extrabold">${u.id}</text>
+          <rect x="108" y="10" width="240" height="22" rx="5" fill="rgba(0,0,0,0.72)"/>
+          <text x="115" y="24" fill="#FFFFFF" font-size="9.5" font-weight="bold">📷 ${u.nom} ${u.prenom} • ${statusTxt}</text>
+          <text x="114" y="111" fill="#FFFFFF" font-size="9.5" font-weight="bold">🛣️ ${rMeta.label}</text>
+        </svg>
+      `;
+    }
+
+    function onNetworkFilterChange() {
+      const netVal = document.getElementById("mapNetworkFilter").value;
+      if (netVal === "NONE") {
+        document.getElementById("mapDemoFilter").value = "NONE";
+      } else if (netVal === "ALL") {
+        document.getElementById("mapDemoFilter").value = "ALL";
+      } else {
+        document.getElementById("mapDemoFilter").value = netVal;
+      }
+      document.getElementById("mapFieldFilter").value = "ALL";
+      populateMapDropdowns();
+      renderMapPoints(true);
+    }
+
+    function onDemoFilterChange() {
+      const demoVal = document.getElementById("mapDemoFilter").value;
+      if (demoVal !== "NONE" && demoVal !== "ALL") {
+        document.getElementById("mapNetworkFilter").value = demoVal;
+      }
+      document.getElementById("mapFieldFilter").value = "ALL";
+      populateMapDropdowns();
+      renderMapPoints(true);
+    }
+
+    function onFieldFilterChange() {
+      const fieldVal = document.getElementById("mapFieldFilter").value;
+      renderMapPoints(true);
+      if (fieldVal !== "ALL" && fieldVal !== "NONE") {
+        const u = state.units.find(x => x.id === fieldVal);
+        if (u && map) {
+          map.setView([u.lat, u.lon], 13);
+          inspectFarmPoint(u.id);
+        }
+      }
+    }
+
+    function populateMapDropdowns() {
+      const netSel = document.getElementById("mapNetworkFilter");
+      const demoSel = document.getElementById("mapDemoFilter");
+      const fieldSel = document.getElementById("mapFieldFilter");
+      if (!netSel || !demoSel || !fieldSel) return;
+
+      const curNet = netSel.value || "ALL";
+      const curDemo = demoSel.value || "ALL";
+      const curField = fieldSel.value || "ALL";
+
+      const demos = state.units.filter(u => u.unitType === "PARCELLE_DEMO" && u.status === "VALIDÉ");
+      netSel.innerHTML = `<option value="ALL">🌐 Tous les Réseaux (${demos.length})</option><option value="NONE">🚫 Aucun réseau</option>` +
+        demos.map(d => `<option value="${d.id}">${d.networkLabel || d.id}</option>`).join("");
+      if ([...netSel.options].some(o => o.value === curNet)) netSel.value = curNet;
+
+      demoSel.innerHTML = `<option value="ALL">🚩 Toutes les Parcelles Démo (${demos.length})</option><option value="NONE">🚫 Aucune parcelle démo</option>` +
+        demos.map(d => `<option value="${d.id}">🚩 ${d.id} — ${d.village} (${d.filiere})</option>`).join("");
+      if ([...demoSel.options].some(o => o.value === curDemo)) demoSel.value = curDemo;
+
+      const activeParent = (curDemo !== "ALL" && curDemo !== "NONE") ? curDemo : ((curNet !== "ALL" && curNet !== "NONE") ? curNet : "ALL");
+      const fields = state.units.filter(u => u.unitType === "CHAMP_ECOLE" && u.status === "VALIDÉ" && (activeParent === "ALL" || u.parentDemoId === activeParent));
+      fieldSel.innerHTML = `<option value="ALL">🌱 Tous les Champs Écoles (${fields.length})</option><option value="NONE">🚫 Aucun champ école</option>` +
+        fields.map(f => `<option value="${f.id}">${f.id} — ${f.nom} ${f.prenom} (${f.village.split("/")[0].trim()})</option>`).join("");
+      if ([...fieldSel.options].some(o => o.value === curField)) fieldSel.value = curField;
+    }
+
+    function renderMapPoints(shouldFitBounds = false) {
+      if (!markersLayer) return;
+      markersLayer.clearLayers();
+      const filterNet = document.getElementById("mapNetworkFilter").value;
+      const filterDemo = document.getElementById("mapDemoFilter").value;
+      const filterField = document.getElementById("mapFieldFilter").value;
+      const filterTheme = document.getElementById("mapFormationFilter").value;
+      const showNetworks = document.getElementById("chkShowNetworks").checked;
+
+      if (filterNet === "NONE" && filterDemo === "NONE" && filterField === "NONE") {
+        return;
+      }
+
+      const validUnits = state.units.filter(u => {
+        if (u.status !== "VALIDÉ") return false;
+        if (filterNet === "NONE") return false;
+        if (filterNet !== "ALL" && u.id !== filterNet && u.parentDemoId !== filterNet) return false;
+
+        if (u.unitType === "PARCELLE_DEMO") {
+          if (filterDemo === "NONE") return false;
+          if (filterDemo !== "ALL" && u.id !== filterDemo) return false;
+        }
+        if (u.unitType === "CHAMP_ECOLE") {
+          if (filterField === "NONE") return false;
+          if (filterField !== "ALL" && u.id !== filterField) return false;
+          if (filterTheme === "NONE" && u.receivedTrainings.length > 0) return false;
+          if (filterTheme !== "ALL" && filterTheme !== "NONE" && !u.receivedTrainings.includes(filterTheme)) return false;
+        }
+        return true;
+      });
+
+      if (showNetworks && filterDemo !== "NONE" && filterField !== "NONE") {
+        validUnits.filter(u => u.unitType === "CHAMP_ECOLE" && u.parentDemoId).forEach(ce => {
+          const parent = state.units.find(p => p.id === ce.parentDemoId);
+          if (parent && validUnits.some(v => v.id === parent.id)) {
+            const rMeta = ROAD_META[ce.roadType] || ROAD_META.laterite;
+            L.polyline([[parent.lat, parent.lon], [ce.lat, ce.lon]], {
+              color: rMeta.color,
+              weight: 3,
+              dashArray: rMeta.dash,
+              opacity: 0.72
+            }).bindTooltip(`<strong>Lien Réseau (${parent.id} → ${ce.id})</strong><br>${rMeta.label}<br>${rMeta.vehicle}`)
+              .addTo(markersLayer);
+          }
+        });
+      }
+
+      const boundsCoords = [];
+      validUnits.forEach(u => {
+        boundsCoords.push([u.lat, u.lon]);
+        const col = getCouponColorHex(u.coupon);
+        if (u.unitType === "PARCELLE_DEMO") {
+          const flagIcon = L.divIcon({
+            className: "demo-flag-icon",
+            html: `<div style="display:inline-flex;align-items:center;gap:3px;background:#1B4D3E;color:#fff;border:3px solid ${col};border-radius:8px;padding:3px 7px;font-size:11px;font-weight:800;white-space:nowrap;box-shadow:0 3px 8px rgba(0,0,0,0.45);">🚩 ${u.id}</div>`,
+            iconSize: [78, 28],
+            iconAnchor: [16, 26]
+          });
+          const m = L.marker([u.lat, u.lon], { icon: flagIcon }).addTo(markersLayer);
+          m.bindTooltip(`
+            <div style="width:215px;font-family:Inter,sans-serif;font-size:11px;">
+              ${buildUnitPhotoVisual(u, true)}
+              <strong style="color:#1B4D3E;">🚩 Parcelle Démo ${u.id}</strong><br>
+              ${u.groupName}<br>
+              Statut : <strong>${u.coupon === 'NON_SUIVI' ? 'Non suivi (Gris)' : 'Coupon ' + u.coupon}</strong>
+            </div>
+          `, { direction: "top", opacity: 0.98 });
+          m.on("click", () => inspectFarmPoint(u.id));
+        } else {
+          const marker = L.circleMarker([u.lat, u.lon], {
+            radius: 7.5 + Math.sqrt(u.surf) * 1.6,
+            fillColor: col,
+            color: "#FFFFFF",
+            weight: 2,
+            fillOpacity: 0.92
+          }).addTo(markersLayer);
+
+          marker.bindTooltip(`
+            <div style="width:215px;font-family:Inter,sans-serif;font-size:11px;">
+              ${buildUnitPhotoVisual(u, true)}
+              <strong>🌱 Champ École ${u.id} — ${u.nom} ${u.prenom}</strong><br>
+              Village : ${u.village} (${u.surf} ha • ${u.filiere})<br>
+              Statut : <strong>${u.coupon === 'NON_SUIVI' ? 'NON SUIVI (Gris)' : 'COUPON ' + u.coupon}</strong>
+            </div>
+          `, { direction: "top", opacity: 0.98 });
+          marker.on("click", () => inspectFarmPoint(u.id));
+        }
+      });
+
+      if (shouldFitBounds && boundsCoords.length > 0 && map) {
+        if (boundsCoords.length === 1) {
+          map.setView(boundsCoords[0], 13);
+        } else {
+          map.fitBounds(boundsCoords, { padding: [35, 35], maxZoom: 12 });
+        }
+      }
+
+      if (validUnits.length > 0) {
+        const targetInspect = (filterField !== "ALL" && filterField !== "NONE") ? filterField : validUnits[0].id;
+        inspectFarmPoint(targetInspect);
+      }
+    }
+
+    function renderDedicatedNetworksMap() {
+      if (!dedicatedMap || !dedicatedLayer) return;
+      dedicatedLayer.clearLayers();
+      const selNet = document.getElementById("dedNetSelect").value;
+      const demos = state.units.filter(u => u.unitType === "PARCELLE_DEMO" && u.status === "VALIDÉ" && (selNet === "ALL" || u.id === selNet));
+      const bounds = [];
+
+      demos.forEach(pd => {
+        bounds.push([pd.lat, pd.lon]);
+        const children = state.units.filter(c => c.parentDemoId === pd.id && c.status === "VALIDÉ");
+        children.forEach(ce => {
+          bounds.push([ce.lat, ce.lon]);
+          const rMeta = ROAD_META[ce.roadType] || ROAD_META.laterite;
+          L.polyline([[pd.lat, pd.lon], [ce.lat, ce.lon]], {
+            color: rMeta.color, weight: 3, dashArray: rMeta.dash, opacity: 0.8
+          }).addTo(dedicatedLayer);
+
+          L.circleMarker([ce.lat, ce.lon], {
+            radius: 7, fillColor: getCouponColorHex(ce.coupon), color: "#fff", weight: 1.5, fillOpacity: 0.9
+          }).bindTooltip(`🌱 ${ce.id} — ${ce.nom} ${ce.prenom} (${ce.coupon})`).addTo(dedicatedLayer);
+        });
+
+        const flagIcon = L.divIcon({
+          className: "ded-flag-icon",
+          html: `<div style="background:#1B4D3E;color:#fff;border:3px solid ${getCouponColorHex(pd.coupon)};border-radius:8px;padding:3px 8px;font-size:11px;font-weight:800;white-space:nowrap;">🚩 ${pd.id} (${children.length} CE)</div>`,
+          iconSize: [110, 28],
+          iconAnchor: [20, 26]
+        });
+        L.marker([pd.lat, pd.lon], { icon: flagIcon })
+          .bindTooltip(`🚩 <strong>${pd.id}</strong> — ${pd.groupName}`)
+          .addTo(dedicatedLayer);
+      });
+
+      if (bounds.length > 0) {
+        dedicatedMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 11 });
+      }
+    }
+
+    function inspectFarmPoint(unitId) {
+      const u = state.units.find(x => x.id === unitId);
+      if (!u) return;
+      const rMeta = ROAD_META[u.roadType] || ROAD_META.bitume;
+      const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${u.lat},${u.lon}&travelmode=driving`;
+
+      const bon = state.units.filter(x => x.coupon === "BON").length;
+      const moy = state.units.filter(x => x.coupon === "MOYEN").length;
+      const mauv = state.units.filter(x => x.coupon === "MAUVAIS").length;
+      const nonSuivi = state.units.filter(x => x.coupon === "NON_SUIVI" || x.coupon === "AUCUN").length;
+
+      let badgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-gray-200 text-gray-800 text-xs font-extrabold">⚪ NON SUIVI (GRIS)</span>`;
+      if (u.coupon === "BON") badgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-extrabold">🟢 COUPON BON</span>`;
+      if (u.coupon === "MOYEN") badgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-yellow-100 text-yellow-900 text-xs font-extrabold">🟡 COUPON MOYEN</span>`;
+      if (u.coupon === "MAUVAIS") badgeHtml = `<span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-900 text-xs font-extrabold">🔴 COUPON MAUVAIS</span>`;
+
+      const parentDemo = u.parentDemoId ? state.units.find(p => p.id === u.parentDemoId) : null;
+      const childrenCount = u.unitType === "PARCELLE_DEMO"
+        ? state.units.filter(c => c.parentDemoId === u.id).length
+        : 0;
+
+      const linksHtml = u.unitType === "PARCELLE_DEMO"
+        ? `<div><strong>🔗 Lien Réseau :</strong> Tête de réseau fédérant <strong>${childrenCount} champs écoles</strong> (${u.networkLabel || u.village})</div>
+           <div><strong>👥 Lien Groupement :</strong> ${u.groupName}</div>`
+        : `<div><strong>🔗 Lien Parcelle Démo Parente :</strong> <button type="button" onclick="selectDepotOrPlotOnMap('${parentDemo ? parentDemo.id : ''}')" class="underline font-bold text-blue-700 hover:text-edevForest cursor-pointer">${parentDemo ? '🚩 ' + parentDemo.id + ' — ' + parentDemo.village : 'Aucune'}</button></div>
+           <div><strong>🌐 Lien Réseau :</strong> ${u.networkLabel || u.groupName}</div>`;
+
+      document.getElementById("farmDetailInspector").innerHTML = `
+        <div class="bg-white p-2.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold">
+          <span class="text-edevForest uppercase">Stats Nationales (${state.units.length}) :</span>
+          <div class="flex flex-wrap gap-1">
+            <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">🟢 ${bon}</span>
+            <span class="px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-800">🟡 ${moy}</span>
+            <span class="px-1.5 py-0.5 rounded bg-red-100 text-red-800">🔴 ${mauv}</span>
+            <span class="px-1.5 py-0.5 rounded bg-gray-200 text-gray-800">⚪ ${nonSuivi}</span>
+          </div>
+        </div>
+
+        ${buildUnitPhotoVisual(u, false)}
+
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-extrabold uppercase text-edevEmerald">${u.unitType === 'PARCELLE_DEMO' ? '🚩 Parcelle de Démonstration' : '🌱 Champ École'}</span>
+          ${badgeHtml}
+        </div>
+
+        <h3 class="text-base font-extrabold text-edevForest">${u.id} — ${u.nom} ${u.prenom}</h3>
+        <p class="text-xs text-slate-600">📍 ${u.village} • 📞 ${u.tel} • 📐 ${u.surf.toFixed(2)} ha (${u.filiere})</p>
+
+        <div class="bg-white rounded-xl p-2.5 border border-slate-200 text-xs space-y-1">
+          ${linksHtml}
+          <div><strong>🎓 Lien Formation :</strong> ${u.receivedTrainings.join(" ; ") || "Aucune formation suivie à ce jour"}</div>
+          <div><strong>📋 Observation :</strong> ${u.couponAction || "En attente de suivi terrain."}</div>
+        </div>
+
+        <div class="p-2.5 rounded-xl bg-yellow-50 border-l-4 border-yellow-500 text-xs space-y-1">
+          <div class="font-bold text-yellow-900">🛣️ Lien Voie d'accès : ${rMeta.label}</div>
+          <div class="font-bold text-edevForest">🚚 Moyen de déplacement adapté : ${rMeta.vehicle}</div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <a href="${gmapsUrl}" target="_blank" rel="noopener" class="py-2.5 px-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs text-center flex items-center justify-center gap-1.5 shadow">
+            <span>📍</span> Go to (Google Maps)
+          </a>
+          <button type="button" onclick="openPostFromMap('${u.id}')" class="py-2.5 px-3 rounded-xl bg-edevForest hover:bg-edevEmerald text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>🎟️</span> Suivi Post-Formation
+          </button>
+        </div>
+      `;
+    }
+
+    function selectDepotOrPlotOnMap(unitId) {
+      const u = state.units.find(x => x.id === unitId);
+      if (!u) return;
+      if (map) map.setView([u.lat, u.lon], 11);
+      inspectFarmPoint(u.id);
+    }
+
+    function openPostFromMap(unitId) {
+      openSection("t5", document.getElementById("nav-t5"));
+      setAccessMode("post", "qr");
+      document.getElementById("postUnitSelect").value = unitId;
+      loadPostFormationSheet(unitId);
+    }
+
+    // =========================================================================
+    // 3. TRIPLE MODE D'ACCÈS (QR / TÉLÉPHONE / NOUVELLE INSCRIPTION + VALIDATION)
+    // =========================================================================
+    function setAccessMode(context, mode) {
+      const modes = ["qr", "phone", "new"];
+      modes.forEach(m => {
+        const panel = document.getElementById(`${context}Panel${m.charAt(0).toUpperCase() + m.slice(1)}`);
+        const btn = document.getElementById(`${context}BtnMode${m.charAt(0).toUpperCase() + m.slice(1)}`);
+        if (panel) panel.classList.toggle("hidden", m !== mode);
+        if (btn) {
+          btn.className = (m === mode)
+            ? "p-3 rounded-xl border-2 border-edevForest bg-edevForest text-white text-left transition cursor-pointer"
+            : "p-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-slate-800 text-left transition cursor-pointer";
+        }
+      });
+      if (mode === "new") {
+        renderPendingSupervisorsLists();
+      }
+    }
+
+    function togglePendingTypeFields(context) {
+      const radios = document.getElementsByName(`${context}NewType`);
+      let selected = "CHAMP_ECOLE";
+      radios.forEach(r => { if (r.checked) selected = r.value; });
+      const isDemo = selected === "PARCELLE_DEMO";
+      document.getElementById(`${context}NewParentDemo`).classList.toggle("hidden", isDemo);
+      document.getElementById(`${context}NewGroupName`).classList.toggle("hidden", !isDemo);
+    }
+
+    function triggerDiagQrScan() {
+      const val = document.getElementById("diagUnitSelect").value;
+      loadDiagnosticSheet(val);
+      showToast(`📷 QR Code scanné : fiche diagnostic ouverte pour ${val}.`);
+    }
+
+    function triggerDiagPhoneSearch() {
+      const q = document.getElementById("diagPhoneInput").value.trim();
+      const found = state.units.find(u => u.tel.includes(q));
+      if (!found) {
+        showToast("❌ Aucun dossier trouvé avec ce numéro. Utilisez l'Accès 3 (Nouvelle Inscription).");
+        return;
+      }
+      if (found.status !== "VALIDÉ") {
+        showToast("⚠️ Ce dossier est en attente de validation préalable du supérieur.");
+        return;
+      }
+      loadDiagnosticSheet(found.id);
+      showToast(`📞 Dossier trouvé (${found.tel}) : ${found.nom} ${found.prenom}.`);
+    }
+
+    function triggerPostQrScan() {
+      const val = document.getElementById("postUnitSelect").value;
+      loadPostFormationSheet(val);
+      showToast(`📷 QR Code scanné : fiche suivi post-formation ouverte pour ${val}.`);
+    }
+
+    function triggerPostPhoneSearch() {
+      const q = document.getElementById("postPhoneInput").value.trim();
+      const found = state.units.find(u => u.tel.includes(q));
+      if (!found) {
+        showToast("❌ Aucun dossier trouvé avec ce numéro. Utilisez l'Accès 3 (Nouvel Enregistrement).");
+        return;
+      }
+      if (found.status !== "VALIDÉ") {
+        showToast("⚠️ Ce dossier est en attente de validation préalable du supérieur.");
+        return;
+      }
+      loadPostFormationSheet(found.id);
+      showToast(`📞 Dossier trouvé (${found.tel}) : ${found.nom} ${found.prenom}.`);
+    }
+
+    function submitPendingUnit(e, context) {
+      e.preventDefault();
+      const radios = document.getElementsByName(`${context}NewType`);
+      let unitType = "CHAMP_ECOLE";
+      radios.forEach(r => { if (r.checked) unitType = r.value; });
+      const isDemo = unitType === "PARCELLE_DEMO";
+
+      const full = document.getElementById(`${context}NewNom`).value.trim().split(" ");
+      const nom = (full[0] || "NOUVEAU").toUpperCase();
+      const prenom = full.slice(1).join(" ") || "Producteur";
+      const village = document.getElementById(`${context}NewVillage`).value.trim();
+      const tel = document.getElementById(`${context}NewTel`).value.trim();
+      const surf = parseFloat(document.getElementById(`${context}NewSurf`).value);
+      const filiere = document.getElementById(`${context}NewFiliere`).value;
+      const parentId = isDemo ? null : document.getElementById(`${context}NewParentDemo`).value;
+      const parentObj = parentId ? state.units.find(p => p.id === parentId) : null;
+
+      const prefix = isDemo ? "PD-" : "CE-";
+      const count = state.units.filter(u => u.unitType === unitType).length + 1;
+      const newId = prefix + String(count).padStart(isDemo ? 2 : 3, "0");
+
+      state.units.push({
+        id: newId,
+        unitType: unitType,
+        parentDemoId: parentId,
+        networkLabel: isDemo ? `Réseau ${count} — ${village}` : (parentObj ? parentObj.networkLabel : "Réseau National"),
+        groupName: isDemo
+          ? (document.getElementById(`${context}NewGroupName`).value.trim() || `Groupement ${village}`)
+          : (parentObj ? parentObj.groupName : "Groupement Local"),
+        nom,
+        prenom,
+        village,
+        tel,
+        filiere,
+        surf,
+        lat: parentObj ? +(parentObj.lat + 0.03).toFixed(4) : 8.5500,
+        lon: parentObj ? +(parentObj.lon + 0.03).toFixed(4) : 2.1500,
+        roadType: "laterite",
+        photoTypeLabel: isDemo ? "Photo de la plaque signalétique de démonstration" : "Photo du bénéficiaire & parcelle champ école",
+        trackingRef: `TRACK-${newId}.geojson (En attente validation chef)`,
+        targetNetworkSize: isDemo ? 25 : 0,
+        status: "EN_ATTENTE_VALIDATION",
+        difficulties: ["Baisse de fertilité des sols"],
+        needs: [state.trainings[0].theme],
+        receivedTrainings: [],
+        coupon: "NON_SUIVI",
+        couponCause: "",
+        proposedTrainings: [],
+        couponAction: "Nouvelle inscription — En attente de validation du supérieur.",
+        advisorOverride: false,
+        synced: state.isOnline
+      });
+
+      saveState();
+      renderPendingSupervisorsLists();
+      showToast(`📤 Inscription ${newId} (${isDemo ? 'Parcelle Démo' : 'Champ École'}) soumise à la validation préalable du supérieur !`);
+      e.target.reset();
+    }
+
+    function renderPendingSupervisorsLists() {
+      const pending = state.units.filter(u => u.status === "EN_ATTENTE_VALIDATION");
+      document.querySelectorAll(".pending-sup-badge").forEach(b => b.textContent = pending.length);
+
+      const html = pending.length === 0
+        ? `<div class="text-[11px] text-slate-400 italic">Aucune inscription en attente de validation.</div>`
+        : pending.map(u => `
+            <div class="p-2 rounded-lg bg-amber-50 border border-amber-300 flex items-center justify-between gap-2">
+              <div>
+                <span class="px-1.5 py-0.5 rounded bg-edevForest text-white text-[10px] font-bold">${u.unitType === 'PARCELLE_DEMO' ? '🚩 Parcelle Démo' : '🌱 Champ École'}</span>
+                <strong class="block mt-0.5">${u.id} — ${u.nom} ${u.prenom}</strong>
+                <span class="text-[10px] text-slate-600">${u.village} • ${u.surf} ha • Tél: ${u.tel}</span>
+              </div>
+              <button type="button" onclick="approvePendingUnitBySupervisor('${u.id}')" class="px-2.5 py-1.5 rounded-lg bg-edevForest hover:bg-edevEmerald text-white font-bold text-[11px] shrink-0 cursor-pointer">
+                ✅ Valider Supérieur
+              </button>
+            </div>
+          `).join("");
+
+      document.querySelectorAll(".pending-sup-list").forEach(box => box.innerHTML = html);
+    }
+
+    function approvePendingUnitBySupervisor(unitId) {
+      const u = state.units.find(x => x.id === unitId);
+      if (!u) return;
+      u.status = "VALIDÉ";
+      u.couponAction = "Validé par le supérieur hiérarchique (Statut Gris non suivi).";
+      saveState();
+      renderMapPoints();
+      renderPendingSupervisorsLists();
+      loadDiagnosticSheet(u.id);
+      loadPostFormationSheet(u.id);
+      showToast(`✅ ${u.id} approuvé par le supérieur et intégré dans tout le système !`);
+    }
+
+    // =========================================================================
+    // 4. DIAGNOSTIC MULTI-LIGNES & STATISTIQUES
+    // =========================================================================
+    function buildTrackingPreviewSVG(u) {
+      return `
+        <svg viewBox="0 0 180 128" class="w-full h-32 rounded-xl bg-emerald-50 border border-emerald-300">
+          <polygon points="30,98 48,22 135,18 152,94" fill="rgba(46,111,64,0.35)" stroke="#1B4D3E" stroke-width="2.5"/>
+          <circle cx="48" cy="22" r="3.5" fill="#D97706"/>
+          <circle cx="135" cy="18" r="3.5" fill="#D97706"/>
+          <circle cx="152" cy="94" r="3.5" fill="#D97706"/>
+          <circle cx="30" cy="98" r="3.5" fill="#D97706"/>
+          <text x="90" y="60" text-anchor="middle" fill="#1B4D3E" font-size="10" font-weight="extrabold">${u.id} • ${u.surf} ha</text>
+          <text x="90" y="116" text-anchor="middle" fill="#065F46" font-size="8.5" font-weight="bold">Forme Tracking QField</text>
+        </svg>
+      `;
+    }
+
+    function loadDiagnosticSheet(unitId) {
+      const u = state.units.find(x => x.id === unitId && x.status === "VALIDÉ") || state.units.find(x => x.status === "VALIDÉ");
+      if (!u) return;
+      state.activeDiagId = u.id;
+
+      let couponTag = `<span class="px-1.5 py-0.5 rounded bg-gray-200 text-gray-800 text-[10px] font-bold">⚪ Non suivi (Gris)</span>`;
+      if (u.coupon === "BON") couponTag = `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">🟢 Coupon BON</span>`;
+      if (u.coupon === "MOYEN") couponTag = `<span class="px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-900 text-[10px] font-extrabold">🟡 Coupon MOYEN</span>`;
+      if (u.coupon === "MAUVAIS") couponTag = `<span class="px-1.5 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-extrabold">🔴 Coupon MAUVAIS</span>`;
+
+      const trainingOpts = state.trainings.map(t => `<option value="${t.theme}">${t.theme}</option>`).join("");
+
+      document.getElementById("diagnosticSheetBox").innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center border-b border-emerald-200 pb-3">
+          <div class="lg:col-span-6 space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded bg-edevForest text-white text-xs font-extrabold">${u.id}</span>
+              <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-xs font-bold">${u.unitType === 'PARCELLE_DEMO' ? '🚩 Parcelle de Démonstration' : '🌱 Champ École'}</span>
+              <h3 class="text-base font-extrabold text-edevForest">${u.nom} ${u.prenom}</h3>
+            </div>
+            <p class="text-xs text-slate-600">📍 ${u.village} • 📞 ${u.tel} • 📐 Superficie : <strong>${u.surf} ha</strong> (${u.filiere})</p>
+            <p class="text-xs text-edevEmerald font-semibold">👥 ${u.groupName}</p>
+          </div>
+          <div class="lg:col-span-6 grid grid-cols-2 gap-2">
+            ${buildTrackingPreviewSVG(u)}
+            ${buildUnitPhotoVisual(u, false)}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div class="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
+            <div class="font-extrabold text-amber-800 uppercase">1. Difficultés identifiées (Multi-lignes)</div>
+            <ul class="list-disc pl-4 space-y-1 text-slate-700">
+              ${u.difficulties.map(d => `<li>${d}</li>`).join("") || "<li class='italic text-slate-400'>Aucune difficulté saisie</li>"}
+            </ul>
+            <div class="flex gap-1 pt-1">
+              <input type="text" id="newDiffInput" placeholder="Ajouter une difficulté..." class="flex-1 p-1.5 rounded border border-slate-300 text-xs" />
+              <button type="button" onclick="addDiagLine('diff')" class="px-2.5 py-1.5 rounded bg-edevAmber text-white font-bold cursor-pointer">+</button>
+            </div>
+          </div>
+
+          <div class="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
+            <div class="font-extrabold text-edevForest uppercase">2. Besoins en formation (Multi-lignes)</div>
+            <ul class="list-disc pl-4 space-y-1 text-slate-700">
+              ${u.needs.map(n => `<li>${n}</li>`).join("") || "<li class='italic text-slate-400'>Aucun besoin saisi</li>"}
+            </ul>
+            <div class="flex gap-1 pt-1">
+              <select id="newNeedSelect" class="flex-1 p-1.5 rounded border border-slate-300 text-xs bg-white">${trainingOpts}</select>
+              <button type="button" onclick="addDiagLine('need')" class="px-2.5 py-1.5 rounded bg-edevForest text-white font-bold cursor-pointer">+</button>
+            </div>
+          </div>
+
+          <div class="bg-white p-3 rounded-xl border border-slate-200 space-y-2">
+            <div class="font-extrabold text-edevEmerald uppercase">3. Formations reçues &amp; Coupon Post-Formation</div>
+            <ul class="space-y-1.5 text-slate-700">
+              ${u.receivedTrainings.map(r => `<li class="p-1.5 rounded bg-slate-50 border border-slate-200">🎓 ${r}<div class="mt-1">${couponTag}</div></li>`).join("") || "<li class='italic text-slate-400'>Aucune formation reçue</li>"}
+            </ul>
+          </div>
+        </div>
+      `;
+    }
+
+    function addDiagLine(kind) {
+      const u = state.units.find(x => x.id === state.activeDiagId);
+      if (!u) return;
+      if (kind === "diff") {
+        const val = document.getElementById("newDiffInput").value.trim();
+        if (!val) return;
+        u.difficulties.push(val);
+      } else {
+        const val = document.getElementById("newNeedSelect").value;
+        if (!u.needs.includes(val)) u.needs.push(val);
+      }
+      u.synced = state.isOnline;
+      saveState();
+      loadDiagnosticSheet(u.id);
+      showToast("✅ Fiche diagnostic mise à jour et synchronisée !");
+    }
+
+    // =========================================================================
+    // 5. AFFECTATION EXCLUSIVE & DÉROGATION CONSEILLER
+    // =========================================================================
+    function enrollUnitInTraining(unitId) {
+      const u = state.units.find(x => x.id === unitId);
+      const sel = document.getElementById(`enrollSel_${unitId}`);
+      if (!u || !sel) return;
+      const chosenTheme = sel.value;
+
+      if (!u.receivedTrainings.includes(chosenTheme)) {
+        u.receivedTrainings.push(chosenTheme);
+      }
+      u.synced = state.isOnline;
+      saveState();
+      showToast(`🎓 ${u.id} (${u.nom}) inscrit à la formation : « ${chosenTheme} » !`);
+    }
+
+    function grantAdvisorOverride(unitId) {
+      const u = state.units.find(x => x.id === unitId);
+      if (!u) return;
+      u.advisorOverride = true;
+      saveState();
+      showToast(`🔓 Dérogation conseiller accordée pour ${u.id} : accès débloqué vers toutes les formations.`);
+    }
+
+    // =========================================================================
+    // 6. SUIVI POST-FORMATION (CHAMPS ÉCOLES & PARCELLES DE DÉMONSTRATION)
+    // =========================================================================
+    function loadPostFormationSheet(unitId) {
+      const u = state.units.find(x => x.id === unitId && x.status === "VALIDÉ") || state.units.find(x => x.status === "VALIDÉ");
+      if (!u) return;
+      state.activePostId = u.id;
+      const rMeta = ROAD_META[u.roadType] || ROAD_META.bitume;
+      const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${u.lat},${u.lon}&travelmode=driving`;
+      const allThemesOpts = state.trainings.map(t => `<option value="${t.theme}" ${u.proposedTrainings.includes(t.theme) ? 'selected' : ''}>${t.theme}</option>`).join("");
+
+      document.getElementById("postFormationEvalBox").innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center border-b border-slate-200 pb-4">
+          <div class="lg:col-span-6 space-y-1.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded bg-edevForest text-white text-xs font-extrabold">${u.id}</span>
+              <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-xs font-bold">${u.unitType === 'PARCELLE_DEMO' ? '🚩 Parcelle de Démonstration' : '🌱 Champ École'}</span>
+              <h3 class="text-base font-extrabold text-edevForest">${u.nom} ${u.prenom}</h3>
+            </div>
+            <p class="text-xs text-slate-600">📍 ${u.village} • 📐 <strong>${u.surf} ha</strong> (${u.filiere}) • ${rMeta.vehicle}</p>
+            <p class="text-xs text-slate-500 font-mono">Tracking : ${u.trackingRef}</p>
+            <a href="${gmapsUrl}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs shadow">
+              <span>📍</span> Accéder à la parcelle via « Go to » (Google Maps)
+            </a>
+          </div>
+          <div class="lg:col-span-6 grid grid-cols-2 gap-2">
+            ${buildTrackingPreviewSVG(u)}
+            ${buildUnitPhotoVisual(u, false)}
+          </div>
+        </div>
+
+        <form onsubmit="submitPostFormationCoupon(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Résultat de l'application (Coupon) :</label>
+            <select id="evalCouponGrade" onchange="toggleCouponCauseBox()" class="w-full p-2.5 rounded-xl border-2 border-edevForest font-extrabold bg-white">
+              <option value="BON" ${u.coupon === 'BON' ? 'selected' : ''}>🟢 COUPON BON — Bonne application (Débloque nouvelle formation)</option>
+              <option value="MOYEN" ${u.coupon === 'MOYEN' ? 'selected' : ''}>🟡 COUPON MOYEN — Application moyenne (Appui-conseil / formation ciblée)</option>
+              <option value="MAUVAIS" ${u.coupon === 'MAUVAIS' ? 'selected' : ''}>🔴 COUPON MAUVAIS — Mauvaise application (Appui-conseil / formation ciblée)</option>
+              <option value="NON_SUIVI" ${u.coupon === 'NON_SUIVI' ? 'selected' : ''}>⚪ NON SUIVI (Gris) — En attente de visite terrain</option>
+            </select>
+          </div>
+
+          <div id="evalCauseWrapper" class="${(u.coupon === 'BON' || u.coupon === 'NON_SUIVI') ? 'hidden' : ''} sm:col-span-2 bg-yellow-50 p-3.5 rounded-xl border border-yellow-300 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-extrabold text-yellow-900 mb-1">⚠️ Cause identifiée (Coupon Moyen Jaune / Mauvais Rouge) :</label>
+              <select id="evalCauseSelect" class="w-full p-2 rounded-lg border border-yellow-300 text-xs bg-white">
+                <option value="Incompréhension technique lors de la démonstration">Incompréhension technique lors de la démonstration</option>
+                <option value="Retard d'approvisionnement en intrants / semences">Retard d'approvisionnement en intrants / semences</option>
+                <option value="Aléa climatique (sécheresse / inondation parcellaire)">Aléa climatique (sécheresse / inondation parcellaire)</option>
+                <option value="Non-respect des écartements ou doses recommandées">Non-respect des écartements ou doses recommandées</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-extrabold text-edevForest mb-1">🎯 Formation ciblée proposée (Lien exclusif Onglet 4) :</label>
+              <select id="evalProposedTraining" class="w-full p-2 rounded-lg border border-emerald-400 text-xs font-bold bg-white">
+                ${allThemesOpts}
+              </select>
+            </div>
+          </div>
+
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Recommandation d'appui-conseil &amp; Observation terrain :</label>
+            <input type="text" id="evalActionInput" value="${u.couponAction}" required class="w-full p-2.5 rounded-xl border border-slate-300 text-xs" />
+          </div>
+
+          <div class="sm:col-span-2">
+            <button type="submit" class="w-full py-3 rounded-xl bg-edevForest hover:bg-edevEmerald text-white font-extrabold text-sm shadow cursor-pointer">
+              🎟️ Délivrer le Coupon &amp; Synchroniser avec la Gestion des Formations
+            </button>
+          </div>
+        </form>
+      `;
+    }
+
+    function toggleCouponCauseBox() {
+      const grade = document.getElementById("evalCouponGrade").value;
+      document.getElementById("evalCauseWrapper").classList.toggle("hidden", grade === "BON" || grade === "NON_SUIVI");
+    }
+
+    function submitPostFormationCoupon(e) {
+      e.preventDefault();
+      const u = state.units.find(x => x.id === state.activePostId);
+      if (!u) return;
+      const grade = document.getElementById("evalCouponGrade").value;
+      const actionTxt = document.getElementById("evalActionInput").value.trim();
+
+      u.coupon = grade;
+      u.couponAction = actionTxt;
+      if (grade === "BON" || grade === "NON_SUIVI") {
+        u.couponCause = "";
+        u.proposedTrainings = grade === "BON" ? state.trainings.map(t => t.theme) : [];
+      } else {
+        u.couponCause = document.getElementById("evalCauseSelect").value;
+        const prop = document.getElementById("evalProposedTraining").value;
+        u.proposedTrainings = [prop];
+      }
+      u.synced = state.isOnline;
+
+      saveState();
+      renderMapPoints();
+      showToast(`🎟️ Statut ${grade} enregistré pour ${u.id} (${u.nom}) !`);
+    }
+
+    // =========================================================================
+    // 7. RECENSEMENT (KOBOCOLLECT / QFIELD) & CARTES QR DIFFÉRENCIÉES
+    // =========================================================================
+    function setRecensementType(type) {
+      document.getElementById("recUnitType").value = type;
+      const isDemo = type === "PARCELLE_DEMO";
+      document.getElementById("grpGroupNameBox").classList.toggle("hidden", !isDemo);
+      document.getElementById("grpParentDemoBox").classList.toggle("hidden", isDemo);
+
+      document.getElementById("lblPhotoTracking").textContent = isDemo
+        ? "Photo de la Plaque Signalétique Démo & Fichier Tracking QField *"
+        : "Photo du Bénéficiaire & Fichier Tracking QField *";
+      document.getElementById("recTrackingPhoto").value = isDemo
+        ? "PHOTO-PLAQUE-DEMO.jpg + POLY-QFIELD-2026.geojson"
+        : "PHOTO-BENEFICIAIRE.jpg + TRACK-QFIELD-2026.geojson";
+
+      document.getElementById("btnTypeCE").className = !isDemo
+        ? "px-3 py-1.5 rounded-xl bg-edevForest text-white text-xs font-extrabold shadow cursor-pointer"
+        : "px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-300 text-xs font-extrabold cursor-pointer";
+      document.getElementById("btnTypePD").className = isDemo
+        ? "px-3 py-1.5 rounded-xl bg-edevAmber text-white text-xs font-extrabold shadow cursor-pointer"
+        : "px-3 py-1.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-300 text-xs font-extrabold cursor-pointer";
+    }
+
+    function importFromKoboOrQField(sourceTool) {
+      const count = state.units.filter(u => u.unitType === "CHAMP_ECOLE").length + 1;
+      const newId = "CE-" + String(count).padStart(3, "0");
+      state.units.push({
+        id: newId,
+        unitType: "CHAMP_ECOLE",
+        parentDemoId: "PD-02",
+        networkLabel: "Réseau 2 — Zou/Collines (Glazoué)",
+        groupName: "PD-02 — Union Rizicole Bas-Fonds Glazoué",
+        nom: "DOSSOU",
+        prenom: "Aimée Victoire",
+        village: "Kpakpaza / Glazoué",
+        tel: "97445566",
+        filiere: "Riz",
+        surf: 1.75,
+        lat: 7.9880,
+        lon: 2.2510,
+        roadType: "bitume",
+        photoTypeLabel: "Photo du bénéficiaire & parcelle champ école",
+        trackingRef: `IMPORT-${sourceTool.toUpperCase()}-${newId}.gpkg (Polygone fermé)`,
+        status: "VALIDÉ",
+        difficulties: ["Mauvaise maîtrise de l'eau en bas-fond"],
+        needs: [state.trainings[1].theme],
+        receivedTrainings: [],
+        coupon: "NON_SUIVI",
+        couponCause: "",
+        proposedTrainings: [],
+        couponAction: `Importé depuis ${sourceTool} (Statut Gris non suivi).`,
+        advisorOverride: false,
+        synced: state.isOnline
+      });
+      saveState();
+      renderMapPoints();
+      document.getElementById("qrCardSelect").value = newId;
+      renderQrCardPreview();
+      showToast(`📥 Importation réussie depuis ${sourceTool} : Champ École ${newId} (DOSSOU Aimée Victoire) rattaché à PD-02 !`);
+    }
+
+    function submitFullRecensement(e) {
+      e.preventDefault();
+      const type = document.getElementById("recUnitType").value;
+      const isDemo = type === "PARCELLE_DEMO";
+      const prefix = isDemo ? "PD-" : "CE-";
+      const count = state.units.filter(u => u.unitType === type).length + 1;
+      const newId = prefix + String(count).padStart(isDemo ? 2 : 3, "0");
+      const coords = document.getElementById("recCoords").value.split(",");
+      const lat = parseFloat(coords[0]) || 7.9750;
+      const lon = parseFloat(coords[1]) || 2.2420;
+      const parentId = isDemo ? null : document.getElementById("recParentDemo").value;
+      const parentObj = parentId ? state.units.find(p => p.id === parentId) : null;
+      const villageTxt = document.getElementById("recVillage").value.trim();
+
+      state.units.push({
+        id: newId,
+        unitType: type,
+        parentDemoId: parentId,
+        networkLabel: isDemo ? `Réseau ${count} — ${villageTxt}` : (parentObj ? parentObj.networkLabel : "Réseau National"),
+        groupName: isDemo
+          ? (document.getElementById("recGroupName").value.trim() || "Groupement Producteurs")
+          : (parentObj ? parentObj.groupName : "Groupement Local"),
+        nom: document.getElementById("recNom").value.trim().toUpperCase(),
+        prenom: document.getElementById("recPrenom").value.trim(),
+        village: villageTxt,
+        tel: document.getElementById("recTel").value.trim(),
+        filiere: document.getElementById("recFiliere").value,
+        surf: parseFloat(document.getElementById("recSurf").value),
+        lat: lat,
+        lon: lon,
+        roadType: document.getElementById("recRoadType").value,
+        photoTypeLabel: isDemo ? "Photo de la plaque signalétique de démonstration" : "Photo du bénéficiaire & parcelle champ école",
+        trackingRef: document.getElementById("recTrackingPhoto").value,
+        targetNetworkSize: isDemo ? 25 : 0,
+        status: "VALIDÉ",
+        difficulties: ["Baisse de fertilité des sols"],
+        needs: [state.trainings[0].theme],
+        receivedTrainings: [],
+        coupon: "NON_SUIVI",
+        couponCause: "",
+        proposedTrainings: [],
+        couponAction: "Nouvelle unité recensée (Statut Gris non suivi) — Planifier visite terrain.",
+        advisorOverride: false,
+        synced: state.isOnline
+      });
+
+      saveState();
+      renderMapPoints();
+      document.getElementById("qrCardSelect").value = newId;
+      renderQrCardPreview();
+      showToast(`✅ ${isDemo ? 'Parcelle de Démonstration' : 'Champ École'} ${newId} enregistré et carte QR générée !`);
+      e.target.reset();
+    }
+
+    function renderQrCardPreview() {
+      const sel = document.getElementById("qrCardSelect");
+      if (!sel) return;
+      const u = state.units.find(x => x.id === sel.value) || state.units[0];
+      if (!u) return;
+      const isDemo = u.unitType === "PARCELLE_DEMO";
+      const parentObj = (!isDemo && u.parentDemoId) ? state.units.find(p => p.id === u.parentDemoId) : null;
+
+      const photoBadge = isDemo
+        ? `<div class="w-16 h-16 rounded-xl bg-amber-100 border-2 border-edevAmber flex flex-col items-center justify-center text-center p-1 shrink-0">
+             <span class="text-xl">🚩</span>
+             <span class="text-[8px] font-extrabold text-amber-900 leading-tight">PHOTO PLAQUE DÉMO</span>
+           </div>`
+        : `<div class="w-16 h-16 rounded-xl bg-emerald-100 border-2 border-edevForest flex flex-col items-center justify-center text-center p-1 shrink-0">
+             <span class="text-xl">👨🏾‍🌾</span>
+             <span class="text-[8px] font-extrabold text-edevForest leading-tight">PHOTO BÉNÉFICIAIRE</span>
+           </div>`;
+
+      const attachmentLine = isDemo
+        ? `<div class="text-[11px] font-bold text-amber-800">🌐 Tête de Réseau : ${u.networkLabel || u.village}</div>`
+        : `<div class="text-[11px] font-bold text-edevForest">🚩 Parcelle Démo : ${parentObj ? parentObj.id + ' (' + parentObj.village + ')' : 'N/A'}<br><span class="text-edevEmerald">🌐 Réseau : ${u.networkLabel || u.groupName}</span></div>`;
+
+      document.getElementById("printCardArea").innerHTML = `
+        <div class="bg-edevForest text-white px-4 py-2.5 flex items-center justify-between border-b-4 border-edevAmber">
+          <div>
+            <div class="text-[10px] font-bold uppercase text-amber-400">E-DEVELOPMENT S.A.S. • AgriEdev_Conseil</div>
+            <div class="text-xs font-extrabold">${isDemo ? 'CARTE D\'IDENTIFICATION — PARCELLE DÉMO' : 'CARTE D\'IDENTIFICATION AGRICOLE (QR)'}</div>
+          </div>
+          <span class="bg-white text-edevForest font-extrabold text-xs px-2.5 py-0.5 rounded">${u.id}</span>
+        </div>
+        <div class="p-4 space-y-3 text-xs">
+          <div class="flex items-center gap-3">
+            ${photoBadge}
+            <div class="space-y-0.5 flex-1">
+              <div class="font-extrabold text-sm text-edevForest">${u.nom} ${u.prenom}</div>
+              <div>📍 ${u.village} • 📞 <strong>${u.tel}</strong></div>
+              <div>🌱 Filière : <strong>${u.filiere}</strong> • 📐 Surface Tracking : <strong>${u.surf} ha</strong></div>
+            </div>
+          </div>
+          <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+            <div class="space-y-1 flex-1">
+              ${attachmentLine}
+              <div class="text-[10px] font-mono text-slate-500">Tracking : ${u.trackingRef}</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <svg viewBox="0 0 60 56" class="w-14 h-14 bg-emerald-50 border border-emerald-300 rounded-lg">
+                <polygon points="10,45 16,10 46,8 50,43" fill="rgba(46,111,64,0.35)" stroke="#1B4D3E" stroke-width="2"/>
+                <text x="30" y="32" text-anchor="middle" fill="#1B4D3E" font-size="7.5" font-weight="bold">${u.surf}ha</text>
+              </svg>
+              <div class="w-14 h-14 bg-white border-2 border-edevForest rounded-lg flex items-center justify-center font-mono text-[9px] font-extrabold text-edevForest text-center p-1">
+                QR<br>${u.id}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function playLocalAudioCapsule() {
+      const lang = document.getElementById("audioLangSelect").value;
+      const topic = document.getElementById("audioTopicSelect").value;
+      const box = document.getElementById("audioStatusBox");
+      box.classList.remove("hidden");
+      box.innerHTML = `🔊 <strong>Lecture vocale active en langue ${lang} :</strong> « ${topic} » — Synthèse audio hors ligne en cours...`;
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(440, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(587.33, ctx.currentTime + 0.25);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.5);
+        }
+      } catch (e) {}
+      showToast(`🔊 Capsule audio lancée en ${lang} : ${topic}`);
+    }
+
+    // =========================================================================
+    // 8. RENDU GLOBAL DES TABLEAUX, GRAPHIQUES & EXPORTS CSV
+    // =========================================================================
+    function renderAll() {
+      const btnNet = document.getElementById("btnNetMode");
+      const dot = document.getElementById("netDot");
+      const txt = document.getElementById("netText");
+      if (state.isOnline) {
+        btnNet.className = "px-3 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition shadow-sm bg-emerald-100 text-emerald-950 cursor-pointer";
+        dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse";
+        txt.textContent = "Mode En Ligne";
+      } else {
+        btnNet.className = "px-3 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition shadow-sm bg-red-100 text-red-950 cursor-pointer";
+        dot.className = "w-2.5 h-2.5 rounded-full bg-red-600";
+        txt.textContent = "Mode Hors Ligne";
+      }
+      document.getElementById("pendingSyncBadge").textContent = state.units.filter(u => !u.synced).length;
+
+      document.getElementById("nav-t7").classList.toggle("hidden", !state.modules.networks);
+      document.getElementById("qrCardsGeneratorBox").classList.toggle("hidden", !state.modules.cards);
+      document.getElementById("nav-t8").classList.toggle("hidden", !state.modules.ext);
+
+      populateMapDropdowns();
+      const mapFilter = document.getElementById("mapFormationFilter");
+      const prevF = mapFilter.value;
+      mapFilter.innerHTML = `<option value="ALL">🎓 Toutes les formations</option><option value="NONE">🚫 Aucune formation</option>` +
+        state.trainings.map(t => `<option value="${t.theme}">${t.theme}</option>`).join("");
+      if (prevF && [...mapFilter.options].some(o => o.value === prevF)) mapFilter.value = prevF;
+
+      const validUnits = state.units.filter(u => u.status === "VALIDÉ");
+      const unitOpts = validUnits.map(u => `<option value="${u.id}">${u.id} (${u.unitType === 'PARCELLE_DEMO' ? '🚩 Démo' : '🌱 Champ École'}) — ${u.nom} ${u.prenom}</option>`).join("");
+      ["diagUnitSelect", "postUnitSelect", "qrCardSelect"].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const prev = el.value;
+        el.innerHTML = unitOpts;
+        if (prev && [...el.options].some(o => o.value === prev)) el.value = prev;
+      });
+
+      const demoUnits = validUnits.filter(u => u.unitType === "PARCELLE_DEMO");
+      const demoOptsHtml = demoUnits.map(d => `<option value="${d.id}">🚩 ${d.id} — ${d.groupName}</option>`).join("");
+      ["recParentDemo", "diagNewParentDemo", "postNewParentDemo"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = demoOptsHtml;
+      });
+
+      const dedSel = document.getElementById("dedNetSelect");
+      if (dedSel) {
+        const prevDed = dedSel.value;
+        dedSel.innerHTML = `<option value="ALL">🌐 Afficher les 5 Réseaux Complets</option>` +
+          demoUnits.map(d => `<option value="${d.id}">🚩 ${d.networkLabel || d.id}</option>`).join("");
+        if (prevDed && [...dedSel.options].some(o => o.value === prevDed)) dedSel.value = prevDed;
+      }
+
+      loadDiagnosticSheet(state.activeDiagId);
+      loadPostFormationSheet(state.activePostId);
+      renderQrCardPreview();
+      renderPendingSupervisorsLists();
+
+      // KPIs Tableau de Bord (Onglet 2)
+      let totNeeds = 0;
+      let covNeeds = 0;
+      validUnits.forEach(u => {
+        u.needs.forEach(n => {
+          totNeeds++;
+          if (u.receivedTrainings.includes(n)) covNeeds++;
+        });
+      });
+      const totCap = state.trainings.reduce((a, t) => a + t.capacity, 0);
+      const totEnrolled = validUnits.reduce((a, u) => a + u.receivedTrainings.length, 0);
+
+      const bon = validUnits.filter(u => u.coupon === "BON").length;
+      const moy = validUnits.filter(u => u.coupon === "MOYEN").length;
+      const mauv = validUnits.filter(u => u.coupon === "MAUVAIS").length;
+      const nonSuivi = validUnits.filter(u => u.coupon === "NON_SUIVI" || u.coupon === "AUCUN").length;
+      const totEval = bon + moy + mauv;
+
+      document.getElementById("kpiTotalNeeds").textContent = totNeeds;
+      document.getElementById("kpiCoveredNeeds").textContent = `${covNeeds} (${totNeeds > 0 ? Math.round((covNeeds / totNeeds) * 100) : 0} %)`;
+      document.getElementById("kpiAvailableSeats").textContent = `Places disponibles : ${Math.max(0, totCap - totEnrolled)}`;
+      document.getElementById("kpiUncoveredNeeds").textContent = Math.max(0, totNeeds - covNeeds);
+      document.getElementById("kpiGoodCoupons").textContent = totEval > 0 ? `${Math.round((bon / totEval) * 100)} % Vert` : "0 %";
+      document.getElementById("kpiCouponsSplit").textContent = `Vert: ${bon} | Jaune: ${moy} | Rouge: ${mauv} | Gris: ${nonSuivi}`;
+
+      const proposedCounts = {};
+      state.trainings.forEach(t => proposedCounts[t.theme] = 0);
+      validUnits.forEach(u => {
+        if (u.coupon === "MOYEN" || u.coupon === "MAUVAIS") {
+          u.proposedTrainings.forEach(pt => {
+            proposedCounts[pt] = (proposedCounts[pt] || 0) + 1;
+          });
+        }
+      });
+      const maxProp = Math.max(1, ...Object.values(proposedCounts));
+      document.getElementById("chartPostProposedFormations").innerHTML = Object.keys(proposedCounts).map(theme => {
+        const cnt = proposedCounts[theme];
+        const w = Math.round((cnt / maxProp) * 100);
+        return `
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="font-bold text-edevForest truncate max-w-[75%]">${theme}</span>
+              <span class="font-extrabold text-edevAmber">${cnt} prescription(s)</span>
+            </div>
+            <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+              <div class="h-full bg-edevAmber" style="width:${w}%"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const chartCoupBox = document.getElementById("chartCouponsDistribution");
+      const totalAllUnits = validUnits.length || 1;
+      chartCoupBox.innerHTML = [
+        { label: "🟢 Coupon BON (Maîtrise complète)", count: bon, color: "bg-emerald-600" },
+        { label: "🟡 Coupon MOYEN (Appui-conseil ciblé)", count: moy, color: "bg-yellow-400" },
+        { label: "🔴 Coupon MAUVAIS (Accompagnement urgent)", count: mauv, color: "bg-red-600" },
+        { label: "⚪ NON SUIVI (En attente de visite terrain)", count: nonSuivi, color: "bg-gray-500" }
+      ].map(item => {
+        const pct = Math.round((item.count / totalAllUnits) * 100);
+        return `
+          <div>
+            <div class="flex justify-between text-xs mb-1 font-bold">
+              <span>${item.label}</span>
+              <span>${item.count} unité(s) (${pct} %)</span>
+            </div>
+            <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+              <div class="h-full ${item.color}" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("tblDashTrainings").innerHTML = state.trainings.map(t => {
+        const needCount = validUnits.filter(u => u.needs.includes(t.theme)).length;
+        const covCount = validUnits.filter(u => u.needs.includes(t.theme) && u.receivedTrainings.includes(t.theme)).length;
+        const enrolledCount = validUnits.filter(u => u.receivedTrainings.includes(t.theme)).length;
+        const uncovCount = Math.max(0, needCount - covCount);
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="p-3 font-bold text-edevForest">${t.theme}</td>
+            <td class="p-3 text-xs">${t.trainer}<br><span class="text-slate-500">${t.funding}</span></td>
+            <td class="p-3 font-bold">${Math.max(0, t.capacity - enrolledCount)} / ${t.capacity} places</td>
+            <td class="p-3 font-bold">${needCount}</td>
+            <td class="p-3 font-bold text-edevEmerald">${covCount}</td>
+            <td class="p-3 font-extrabold text-edevAmber">${uncovCount}</td>
+          </tr>
+        `;
+      }).join("");
+
+      // Catalogue formations (Point 1 Onglet 4)
+      document.getElementById("cardsCatalogTrainings").innerHTML = state.trainings.map(t => {
+        const enrolledCount = validUnits.filter(u => u.receivedTrainings.includes(t.theme)).length;
+        return `
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div class="text-[11px] font-extrabold text-edevEmerald">${t.id} • ${t.funding}</div>
+            <div class="font-bold text-edevForest">${t.theme}</div>
+            <div class="text-slate-500">Formateur : ${t.trainer}</div>
+            <div class="text-edevAmber font-bold">Inscrits : ${enrolledCount} / ${t.capacity} places</div>
+          </div>
+        `;
+      }).join("");
+
+      // Statistiques Difficultés & Besoins dans Diagnostic (Onglet 3)
+      const diffMap = {};
+      const needMap = {};
+      validUnits.forEach(u => {
+        u.difficulties.forEach(d => diffMap[d] = (diffMap[d] || 0) + 1);
+        u.needs.forEach(n => needMap[n] = (needMap[n] || 0) + 1);
+      });
+      document.getElementById("statsDifficultiesList").innerHTML = Object.entries(diffMap).map(([k, v]) =>
+        `<div class="flex justify-between p-1.5 bg-white rounded border border-slate-200"><span>${k}</span><strong class="text-amber-800">${v} unité(s)</strong></div>`
+      ).join("");
+      document.getElementById("statsNeedsList").innerHTML = Object.entries(needMap).map(([k, v]) =>
+        `<div class="flex justify-between p-1.5 bg-white rounded border border-slate-200"><span class="truncate max-w-[75%]">${k}</span><strong class="text-edevForest">${v} unité(s)</strong></div>`
+      ).join("");
+
+      document.getElementById("tblDiagnosticResults").innerHTML = validUnits.map(u => {
+        let cTag = `<span class="px-1.5 py-0.5 rounded bg-gray-200 text-gray-800 font-bold text-[10px]">⚪ Non suivi</span>`;
+        if (u.coupon === "BON") cTag = `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">🟢 Bon</span>`;
+        if (u.coupon === "MOYEN") cTag = `<span class="px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-900 font-bold text-[10px]">🟡 Moyen</span>`;
+        if (u.coupon === "MAUVAIS") cTag = `<span class="px-1.5 py-0.5 rounded bg-red-100 text-red-800 font-bold text-[10px]">🔴 Mauvais</span>`;
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="p-2.5 font-bold">${u.id}<br><span class="text-[10px] text-slate-500">${u.unitType === 'PARCELLE_DEMO' ? '🚩 Parcelle Démo' : '🌱 Champ École'}</span></td>
+            <td class="p-2.5"><strong>${u.nom} ${u.prenom}</strong><br><span class="text-[11px] text-slate-500">${u.village}</span></td>
+            <td class="p-2.5">${u.difficulties.join("<br>")}</td>
+            <td class="p-2.5 text-edevForest font-medium">${u.needs.join("<br>") || "—"}</td>
+            <td class="p-2.5">${u.receivedTrainings.join("<br>") || "—"} <div class="mt-1">${cTag}</div></td>
+          </tr>
+        `;
+      }).join("");
+
+      // Point 2 Onglet 4 : Matrice de ciblage exclusif filtrable (Champs Écoles / Parcelles de Démonstration)
+      const typeFilterEl = document.getElementById("affectUnitTypeFilter");
+      const typeFilterVal = typeFilterEl ? typeFilterEl.value : "ALL";
+      const filteredUnitsForAffect = validUnits.filter(u => typeFilterVal === "ALL" || u.unitType === typeFilterVal);
+
+      document.getElementById("tblSyncBeneficiaries").innerHTML = filteredUnitsForAffect.map(u => {
+        let couponBadge = `<span class="px-2 py-0.5 rounded bg-gray-200 text-gray-800 font-bold">⚪ Non suivi</span>`;
+        if (u.coupon === "BON") couponBadge = `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-extrabold">🟢 BON (Libre)</span>`;
+        if (u.coupon === "MOYEN") couponBadge = `<span class="px-2 py-0.5 rounded bg-yellow-100 text-yellow-900 font-extrabold">🟡 MOYEN (Restreint)</span>`;
+        if (u.coupon === "MAUVAIS") couponBadge = `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-extrabold">🔴 MAUVAIS (Restreint)</span>`;
+        if (u.advisorOverride) couponBadge += `<br><span class="text-[10px] text-blue-700 font-bold">🔓 Dérogation Conseiller</span>`;
+
+        const isRestricted = (u.coupon === "MOYEN" || u.coupon === "MAUVAIS") && !u.advisorOverride;
+        const allowedThemes = isRestricted
+          ? (u.proposedTrainings && u.proposedTrainings.length ? u.proposedTrainings : [state.trainings[0].theme])
+          : state.trainings.map(t => t.theme);
+
+        const opts = allowedThemes.map(th => `<option value="${th}">${th}</option>`).join("");
+
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="p-3">
+              <span class="px-1.5 py-0.5 rounded ${u.unitType === 'PARCELLE_DEMO' ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'} font-bold text-[10px]">
+                ${u.unitType === 'PARCELLE_DEMO' ? '🚩 Parcelle Démo' : '🌱 Champ École'}
+              </span>
+              <strong class="block mt-0.5">${u.id} — ${u.nom} ${u.prenom}</strong>
+              <span class="text-[11px] text-slate-500">${u.village}</span>
+            </td>
+            <td class="p-3 text-[11px]">
+              <div class="text-amber-800"><strong>Diff:</strong> ${u.difficulties.join(", ")}</div>
+              <div class="text-edevForest mt-0.5"><strong>Besoins:</strong> ${u.needs.join(", ") || "—"}</div>
+            </td>
+            <td class="p-3 text-[11px] font-semibold">${u.receivedTrainings.join("<br>") || "—"}</td>
+            <td class="p-3">${couponBadge}</td>
+            <td class="p-3">
+              <select id="enrollSel_${u.id}" class="p-1.5 rounded border ${isRestricted ? 'border-yellow-500 bg-yellow-50' : 'border-slate-300 bg-white'} text-[11px] font-semibold max-w-[210px]">${opts}</select>
+              ${isRestricted ? '<div class="text-[10px] text-yellow-900 font-bold mt-0.5">🔒 Liste liée au suivi post-formation</div>' : ''}
+            </td>
+            <td class="p-3 space-y-1">
+              <button type="button" onclick="enrollUnitInTraining('${u.id}')" class="px-2.5 py-1 rounded bg-edevEmerald hover:bg-edevForest text-white font-bold text-[11px] cursor-pointer">
+                ➕ Affecter
+              </button>
+              ${isRestricted ? `<button type="button" onclick="grantAdvisorOverride('${u.id}')" class="block px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[10px] cursor-pointer">🔓 Dérogation Conseiller</button>` : ''}
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      // Onglet 7 : Gestion des Parcelles de Démonstration & Réseaux de Champs Écoles
+      const fieldsUnits = validUnits.filter(u => u.unitType === "CHAMP_ECOLE");
+      document.getElementById("netKpiDemos").textContent = demoUnits.length;
+      document.getElementById("netKpiFields").textContent = fieldsUnits.length;
+      document.getElementById("netKpiSuccess").textContent = totEval > 0 ? `${Math.round((bon / totEval) * 100)} %` : "0 %";
+
+      document.getElementById("tblNetworksSummary").innerHTML = demoUnits.map(pd => {
+        const linkedFields = fieldsUnits.filter(ce => ce.parentDemoId === pd.id);
+        const fBon = linkedFields.filter(x => x.coupon === "BON").length;
+        const fMoy = linkedFields.filter(x => x.coupon === "MOYEN").length;
+        const fMauv = linkedFields.filter(x => x.coupon === "MAUVAIS").length;
+        const fGris = linkedFields.filter(x => x.coupon === "NON_SUIVI" || x.coupon === "AUCUN").length;
+        const totalEvaluatedInNet = linkedFields.filter(x => x.coupon !== "NON_SUIVI" && x.coupon !== "AUCUN").length + (pd.coupon !== "NON_SUIVI" ? 1 : 0);
+        const totalBonInNet = fBon + (pd.coupon === "BON" ? 1 : 0);
+        const rate = totalEvaluatedInNet > 0 ? Math.round((totalBonInNet / totalEvaluatedInNet) * 100) : 0;
+        const rMeta = ROAD_META[pd.roadType] || ROAD_META.bitume;
+
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="p-3"><strong>🚩 ${pd.id} — ${pd.groupName}</strong><br><span class="text-xs text-slate-500">Resp: ${pd.nom} ${pd.prenom} (${pd.village})</span></td>
+            <td class="p-3 text-xs"><strong>${pd.filiere}</strong><br><span class="text-slate-600">${rMeta.label}</span></td>
+            <td class="p-3 font-bold">${linkedFields.length} actifs <span class="text-xs font-normal text-slate-500">(Norme : 20–30)</span></td>
+            <td class="p-3 font-extrabold">${pd.coupon === 'NON_SUIVI' ? '⚪ NON SUIVI' : pd.coupon}</td>
+            <td class="p-3 text-xs font-bold">
+              <span class="text-emerald-700">🟢 ${fBon}</span> | <span class="text-yellow-700">🟡 ${fMoy}</span> | <span class="text-red-600">🔴 ${fMauv}</span> | <span class="text-gray-600">⚪ ${fGris}</span>
+            </td>
+            <td class="p-3 font-extrabold text-edevForest">${rate} % réussite (évalués)</td>
+          </tr>
+        `;
+      }).join("");
+
+      renderComparativeAnalytics();
+    }
+
+    function getNdviGradientColor(val) {
+      if (val >= 0.80) return "#064E3B";
+      if (val >= 0.77) return "#047857";
+      if (val >= 0.74) return "#10B981";
+      return "#34D399";
+    }
+
+    function getAgriYieldGradientColor(yieldKg) {
+      if (yieldKg > 3100) return "#92400E";
+      if (yieldKg > 2600) return "#D97706";
+      if (yieldKg >= 2000) return "#F59E0B";
+      return "#FBBF24";
+    }
+
+    function renderComparativeAnalytics() {
+      const tblNdvi = document.getElementById("tblNdviComparison");
+      const chartNdvi = document.getElementById("chartNdviBars");
+      const tblStats = document.getElementById("tblAgriStatsComparison");
+      const chartStats = document.getElementById("chartAgriStatsBars");
+      if (!tblNdvi || !chartNdvi || !tblStats || !chartStats) return;
+
+      tblNdvi.innerHTML = COMPARATIVE_NETWORK_METRICS.map(m => {
+        const gainNdvi = Math.round(((m.ndviAcc - m.ndviNonAcc) / m.ndviNonAcc) * 100);
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="p-2.5 font-bold text-edevForest">${m.label}<br><span class="text-[11px] font-normal text-slate-500">Filière : ${m.filiere}</span></td>
+            <td class="p-2.5 font-extrabold text-edevForest">NDVI ${m.ndviDemo.toFixed(2)}</td>
+            <td class="p-2.5 font-extrabold text-emerald-700">NDVI ${m.ndviAcc.toFixed(2)} <span class="text-[11px] font-bold">(+${gainNdvi} %)</span></td>
+            <td class="p-2.5 text-slate-600 font-semibold">NDVI ${m.ndviNonAcc.toFixed(2)}</td>
+          </tr>
+        `;
+      }).join("");
+
+      chartNdvi.innerHTML = COMPARATIVE_NETWORK_METRICS.map(m => `
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px] font-bold text-slate-700">
+            <span>${m.id} (${m.filiere})</span>
+            <span>Démo: ${m.ndviDemo} | CE: ${m.ndviAcc} | Non acc.: ${m.ndviNonAcc}</span>
+          </div>
+          <div class="space-y-1">
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-edevForest" style="width:${Math.round(m.ndviDemo * 100)}%"></div></div>
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-emerald-500" style="width:${Math.round(m.ndviAcc * 100)}%"></div></div>
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-amber-500" style="width:${Math.round(m.ndviNonAcc * 100)}%"></div></div>
+          </div>
+        </div>
+      `).join("");
+
+      tblStats.innerHTML = COMPARATIVE_NETWORK_METRICS.map(m => {
+        const gainPct = (((m.yieldAcc - m.yieldNonAcc) / m.yieldNonAcc) * 100).toFixed(1);
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="p-2.5 font-bold text-edevForest">${m.label}<br><span class="text-[11px] font-normal text-slate-500">Filière : ${m.filiere}</span></td>
+            <td class="p-2.5 font-extrabold text-amber-900">${m.yieldDemo.toLocaleString("fr-FR")} kg/ha<br><span class="text-[10px] font-normal text-slate-500">Levée : 98 %</span></td>
+            <td class="p-2.5 font-extrabold text-edevAmber">${m.yieldAcc.toLocaleString("fr-FR")} kg/ha<br><span class="text-[10px] text-emerald-700 font-bold">+${gainPct} % (Levée ${m.leveeAcc})</span></td>
+            <td class="p-2.5 text-slate-600 font-semibold">${m.yieldNonAcc.toLocaleString("fr-FR")} kg/ha</td>
+          </tr>
+        `;
+      }).join("");
+
+      const maxYield = 3500;
+      chartStats.innerHTML = COMPARATIVE_NETWORK_METRICS.map(m => `
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px] font-bold text-slate-700">
+            <span>${m.id} (${m.filiere})</span>
+            <span>${m.yieldDemo} / ${m.yieldAcc} / ${m.yieldNonAcc} kg/ha</span>
+          </div>
+          <div class="space-y-1">
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-amber-700" style="width:${Math.round((m.yieldDemo / maxYield) * 100)}%"></div></div>
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-edevAmber" style="width:${Math.round((m.yieldAcc / maxYield) * 100)}%"></div></div>
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-slate-400" style="width:${Math.round((m.yieldNonAcc / maxYield) * 100)}%"></div></div>
+          </div>
+        </div>
+      `).join("");
+
+      const ndviContainer = document.getElementById("ndviGradientMap");
+      const t8Panel = document.getElementById("t8");
+      if (ndviContainer && t8Panel && !t8Panel.classList.contains("hidden")) {
+        if (!ndviMap) {
+          ndviMap = L.map("ndviGradientMap").setView([9.15, 2.25], 7);
+          L.tileLayer("https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
+            maxZoom: 18, subdomains: ["mt0", "mt1", "mt2", "mt3"], attribution: "&copy; Google Maps • Gradient NDVI"
+          }).addTo(ndviMap);
+        } else {
+          ndviMap.invalidateSize();
+        }
+        ndviMap.eachLayer(l => { if (l instanceof L.Circle) ndviMap.removeLayer(l); });
+        COMPARATIVE_NETWORK_METRICS.forEach(m => {
+          const fillCol = getNdviGradientColor(m.ndviDemo);
+          L.circle([m.lat, m.lon], {
+            radius: 38000,
+            color: fillCol,
+            weight: 2,
+            fillColor: fillCol,
+            fillOpacity: 0.68
+          }).bindTooltip(`<strong>${m.label}</strong><br>NDVI Démo : <strong>${m.ndviDemo}</strong><br>NDVI Champs Écoles Accompagnés : <strong>${m.ndviAcc}</strong><br>NDVI Champs Non Accompagnés : ${m.ndviNonAcc}`)
+            .addTo(ndviMap);
+        });
+      }
+
+      const statsContainer = document.getElementById("agriStatsGradientMap");
+      if (statsContainer && t8Panel && !t8Panel.classList.contains("hidden")) {
+        if (!agriStatsMap) {
+          agriStatsMap = L.map("agriStatsGradientMap").setView([9.15, 2.25], 7);
+          L.tileLayer("https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
+            maxZoom: 18, subdomains: ["mt0", "mt1", "mt2", "mt3"], attribution: "&copy; Google Maps • Gradient Statistiques Agricoles"
+          }).addTo(agriStatsMap);
+        } else {
+          agriStatsMap.invalidateSize();
+        }
+        agriStatsMap.eachLayer(l => { if (l instanceof L.Circle) agriStatsMap.removeLayer(l); });
+        COMPARATIVE_NETWORK_METRICS.forEach(m => {
+          const fillCol = getAgriYieldGradientColor(m.yieldDemo);
+          L.circle([m.lat, m.lon], {
+            radius: 38000,
+            color: fillCol,
+            weight: 2,
+            fillColor: fillCol,
+            fillOpacity: 0.72
+          }).bindTooltip(`<strong>${m.label} (${m.filiere})</strong><br>Rendement Démo : <strong>${m.yieldDemo} kg/ha</strong><br>Champs Écoles Accompagnés : <strong>${m.yieldAcc} kg/ha</strong><br>Champs Non Accompagnés : ${m.yieldNonAcc} kg/ha`)
+            .addTo(agriStatsMap);
+        });
+      }
+    }
+
+    function downloadCSV(scope) {
+      let csv = "ID;Type;Parcelle_Demo_Parente;Reseau;Groupe;Producteur;Village;Filiere;Superficie_ha;Voie_Acces;Difficultes;Besoins;Formations_Recues;Coupon;Formations_Proposees\n";
+      state.units.filter(u => u.status === "VALIDÉ").forEach(u => {
+        csv += `${u.id};${u.unitType};${u.parentDemoId || ""};"${u.networkLabel}";"${u.groupName}";"${u.nom} ${u.prenom}";"${u.village}";${u.filiere};${u.surf};${u.roadType};"${u.difficulties.join("|")}";"${u.needs.join("|")}";"${u.receivedTrainings.join("|")}";${u.coupon};"${u.proposedTrainings.join("|")}"\n`;
+      });
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `2026-12-04_agriedev-conseil-v5_${scope}.csv`;
+      a.click();
+      showToast(`📥 Tableau téléchargé (2026-12-04_agriedev-conseil-v5_${scope}.csv) !`);
+    }
+
+    window.onload = function () {
+      initConseilMap();
+      renderAll();
+    };
+  </script>
+</body>
+</html>
